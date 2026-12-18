@@ -1,0 +1,6 @@
+{
+  "name": "Sector Zero",
+  "description": "Real-world GPS multiplayer Hide & Seek game designed for safe ground-level play across smartphones on a local Wi-Fi network.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
