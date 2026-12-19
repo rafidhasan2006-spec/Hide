@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   extractRoomCode,
+  type ChatMessage,
   type ClientMessage,
   type GameBoundary,
   type GameNotification,
@@ -32,6 +33,7 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
   const [boundaryWarning, setBoundaryWarning] = useState<BoundaryWarningState | null>(null);
   const [spoofWarning, setSpoofWarning] = useState<string | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [session, setSession] = useState<SavedSession | null>(() => loadSession());
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -126,6 +128,9 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
           reconnectRetriesRef.current = 0;
           autoReconnectPendingRef.current = false;
           if (!msg.state.self.isOutOfBounds) setBoundaryWarning(null);
+          if (msg.state.phase !== 'ACTIVE' || msg.state.self.role !== 'NORMAL') {
+            setChatMessages([]);
+          }
           break;
         }
         case 'state:sync':
@@ -136,6 +141,21 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
           if (!msg.state.self.spoofFlagReason) {
             setSpoofWarning(null);
           }
+          if (msg.state.phase !== 'ACTIVE' || msg.state.self.role !== 'NORMAL') {
+            setChatMessages([]);
+          }
+          break;
+        case 'chat:history':
+          if (Array.isArray(msg.messages)) {
+            setChatMessages(msg.messages.slice(-100));
+          }
+          break;
+        case 'chat:message':
+          setChatMessages((prev) =>
+            prev.some((m) => m.id === msg.message.id)
+              ? prev
+              : [...prev, msg.message].slice(-100)
+          );
           break;
         case 'notification':
           optionsRef.current.onNotification?.(msg.notification);
@@ -303,6 +323,15 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
     });
   }, [send]);
 
+  const sendChatMessage = useCallback(
+    (text: string): boolean => {
+      const trimmed = text.trim();
+      if (!trimmed) return false;
+      return send({ type: 'chat:send', text: trimmed });
+    },
+    [send]
+  );
+
   const clearLocalRoom = useCallback(() => {
     pendingMsgRef.current = null;
     saveSession(null);
@@ -311,6 +340,7 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
     setBoundaryWarning(null);
     setSpoofWarning(null);
     setLastError(null);
+    setChatMessages([]);
   }, []);
 
   const leaveLobby = useCallback(() => {
@@ -326,6 +356,8 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
     spoofWarning,
     lastError,
     setLastError,
+    chatMessages,
+    sendChatMessage,
     send,
     createRoom,
     joinRoom,

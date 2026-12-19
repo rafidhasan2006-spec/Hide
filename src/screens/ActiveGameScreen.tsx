@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -7,12 +7,15 @@ import {
   Clock3,
   Compass,
   Crosshair,
+  Lock,
   LogOut,
   Map as MapIcon,
   MapPin,
   MapPinPlus,
+  MessageCircle,
   OctagonX,
   Radar,
+  Send,
   Shield,
   ShieldAlert,
   Target,
@@ -30,11 +33,12 @@ import {
   formatClockTime,
   haversineMeters,
   isInsideBoundary,
+  type ChatMessage,
   type PlayerPublicInfo,
   type RoomStatePayload,
 } from '../shared/types.ts';
 
-type ActiveTab = 'play' | 'map' | 'players';
+type ActiveTab = 'play' | 'map' | 'players' | 'chat';
 
 interface ActiveGameScreenProps {
   state: RoomStatePayload;
@@ -48,6 +52,8 @@ interface ActiveGameScreenProps {
   spoofWarning: string | null;
   isLocating?: boolean;
   lastLocationSentAt: number | null;
+  chatMessages: ChatMessage[];
+  onSendChatMessage: (text: string) => boolean;
   onRequestGps: () => Promise<GpsReading | null>;
   onSendLiveLocation: () => Promise<GpsReading | null>;
   onLeaveGame: () => void;
@@ -90,6 +96,8 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
   spoofWarning,
   isLocating = false,
   lastLocationSentAt,
+  chatMessages,
+  onSendChatMessage,
   onRequestGps,
   onSendLiveLocation,
   onLeaveGame,
@@ -102,12 +110,48 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [chatDraft, setChatDraft] = useState('');
+  const [unreadChat, setUnreadChat] = useState(0);
+  const chatListRef = useRef<HTMLDivElement | null>(null);
+  const seenChatCountRef = useRef(0);
 
   useEffect(() => {
     if (state.phase !== 'ACTIVE') return;
     const id = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(id);
   }, [state.phase]);
+
+  const isNormalPlayer = state.self.role === 'NORMAL';
+
+  // Chat is strictly a Normal-Player channel. Make sure eliminated roles never
+  // stay on the chat view and track unread messages while on other tabs.
+  useEffect(() => {
+    if (!isNormalPlayer && tab === 'chat') {
+      setTab('play');
+    }
+  }, [isNormalPlayer, tab]);
+
+  useEffect(() => {
+    const prev = seenChatCountRef.current;
+    const count = chatMessages.length;
+    if (count < prev) {
+      seenChatCountRef.current = count;
+      return;
+    }
+    if (count > prev) {
+      if (tab !== 'chat' && state.phase === 'ACTIVE' && isNormalPlayer) {
+        setUnreadChat((u) => u + (count - prev));
+      }
+    }
+    seenChatCountRef.current = count;
+    if (tab === 'chat') setUnreadChat(0);
+  }, [chatMessages.length, tab, state.phase, isNormalPlayer]);
+
+  useEffect(() => {
+    if (tab === 'chat' && isNormalPlayer && chatListRef.current) {
+      chatListRef.current.scrollTop = chatListRef.current.scrollHeight;
+    }
+  }, [tab, chatMessages.length, isNormalPlayer]);
 
   const handleUpdateLiveLocation = async () => {
     const fix = await onSendLiveLocation();
@@ -143,6 +187,17 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
   const msToNextPing = Math.max(0, nextPingBase + pingIntervalMs - now);
   const nextPingProgress = Math.min(100, Math.max(0, 100 - (msToNextPing / pingIntervalMs) * 100));
   const ownPoint = ownLocation ? { lat: ownLocation.lat, lng: ownLocation.lng } : null;
+  const canChat = isNormalPlayer && state.self.status === 'ACTIVE';
+
+  const handleChatSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canChat) return;
+    const text = chatDraft.trim();
+    if (!text) return;
+    if (onSendChatMessage(text)) {
+      setChatDraft('');
+    }
+  };
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-[#0B0E11] pb-[68px] lg:pb-0">
@@ -237,6 +292,25 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                 ''
               )}
             </button>
+            {isNormalPlayer && (
+              <button
+                type="button"
+                onClick={() => setTab('chat')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 whitespace-nowrap transition ${
+                  tab === 'chat'
+                    ? 'bg-white/10 font-semibold text-white'
+                    : 'text-[#9BA7B4] hover:text-white'
+                }`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                Squad Chat
+                {unreadChat > 0 && (
+                  <span className="rounded-full bg-[#10B981] px-1.5 py-0.5 text-[9px] font-bold text-[#0B0E11]">
+                    {unreadChat > 9 ? '9+' : unreadChat}
+                  </span>
+                )}
+              </button>
+            )}
           </nav>
 
           {/* Quiet live telemetry (GPS accuracy, battery, connection) */}
@@ -1099,6 +1173,163 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
             </div>
           </section>
         )}
+
+        {/* TAB 4: PRIVATE NORMAL-PLAYER SQUAD CHAT */}
+        {tab === 'chat' && isNormalPlayer && (
+          <section className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] text-[#6E7B8A]">
+                  <Lock className="h-3 w-3 text-[#10B981]" /> NORMAL PLAYERS ONLY
+                </div>
+                <h1 className="mt-1 font-display text-3xl font-bold tracking-wide text-white">
+                  Squad Chat
+                </h1>
+                <p className="mt-1 text-xs text-[#9BA7B4]">
+                  Private team channel — coordinate with fellow hiders. The Impostor cannot see
+                  these messages.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/25 bg-[#10B981]/10 px-2.5 py-1 text-[10px] font-medium text-[#6EE7B7]">
+                <Shield className="h-3 w-3" />
+                {state.counts.activeNormal} active hider{state.counts.activeNormal === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141920]">
+              <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+                <span className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#10B981]/25 bg-[#10B981]/10">
+                    <MessageCircle className="h-3.5 w-3.5 text-[#10B981]" />
+                  </span>
+                  Team channel
+                  <span className="rounded-full border border-white/10 px-1.5 py-0.5 font-mono-tabular text-[9px] text-[#9BA7B4]">
+                    {state.roomCode}
+                  </span>
+                </span>
+                <span className="font-mono-tabular text-[10px] text-[#6E7B8A]">
+                  {chatMessages.length} message{chatMessages.length === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              <div
+                ref={chatListRef}
+                className="min-h-[280px] max-h-[52vh] flex-1 space-y-3 overflow-y-auto px-4 py-4"
+              >
+                {chatMessages.length === 0 ? (
+                  <div className="flex h-full min-h-[240px] flex-col items-center justify-center px-4 text-center">
+                    <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#10B981]/25 bg-[#10B981]/10">
+                      <MessageCircle className="h-5 w-5 text-[#10B981]" />
+                    </span>
+                    <p className="mt-3 text-sm font-medium text-[#CBD5E1]">No messages yet</p>
+                    <p className="mt-1 max-w-xs text-xs leading-relaxed text-[#6E7B8A]">
+                      Say hi or share a plan. Only Normal Players in this match can read this
+                      channel — the Impostor stays in the dark.
+                    </p>
+                  </div>
+                ) : (
+                  chatMessages.map((message) => {
+                    const mine = message.playerId === state.self.id;
+                    const initial =
+                      (message.playerName || '?').trim().charAt(0).toUpperCase() || '?';
+                    return (
+                      <div
+                        key={message.id}
+                        className={`flex items-end gap-2 ${mine ? 'justify-end' : 'justify-start'}`}
+                      >
+                        {!mine && (
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#10B981]/15 text-[10px] font-semibold text-[#34D399]">
+                            {initial}
+                          </span>
+                        )}
+                        <div
+                          className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 sm:max-w-[70%] ${
+                            mine
+                              ? 'rounded-br-md bg-[#10B981] text-[#062E22]'
+                              : 'rounded-bl-md border border-white/[0.07] bg-[#0B0E11] text-[#E6EDF3]'
+                          }`}
+                        >
+                          {!mine && (
+                            <div className="mb-0.5 text-[10px] font-semibold text-[#6EE7B7]">
+                              {message.playerName}
+                            </div>
+                          )}
+                          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                            {message.text}
+                          </p>
+                          <div
+                            className={`mt-1 text-right font-mono-tabular text-[9px] ${
+                              mine ? 'text-[#062E22]/60' : 'text-[#6E7B8A]'
+                            }`}
+                          >
+                            {formatClockTime(message.timestamp)}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <form
+                onSubmit={handleChatSubmit}
+                className="border-t border-white/[0.07] bg-[#0B0E11]/60 p-3"
+              >
+                {canChat ? (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="squad-chat-input"
+                        type="text"
+                        value={chatDraft}
+                        onChange={(e) => setChatDraft(e.target.value)}
+                        maxLength={280}
+                        placeholder="Message your team…"
+                        autoComplete="off"
+                        enterKeyHint="send"
+                        aria-label="Message Normal Players team chat"
+                        className="min-h-[46px] min-w-0 flex-1 rounded-xl border border-white/12 bg-[#0B0E11] px-3.5 text-sm text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!chatDraft.trim()}
+                        className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-4 text-sm font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <Send className="h-4 w-4" />
+                        Send
+                      </button>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between px-1 text-[10px] text-[#6E7B8A]">
+                      <span className="inline-flex items-center gap-1">
+                        <Lock className="h-2.5 w-2.5" /> Hidden from the Impostor
+                      </span>
+                      <span className="font-mono-tabular">{280 - chatDraft.length} left</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-center gap-2 rounded-xl border border-white/[0.07] bg-[#0B0E11] px-3 py-3 text-center text-[11px] text-[#9BA7B4]">
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-[#6E7B8A]" />
+                    <span>
+                      Chat is read-only for you
+                      {state.self.status === 'CAPTURED'
+                        ? ' — you were captured.'
+                        : state.self.status === 'OUT'
+                        ? ' — you were eliminated outside the boundary.'
+                        : state.self.status === 'LEFT'
+                        ? ' — you left the match.'
+                        : '.'}
+                    </span>
+                  </div>
+                )}
+              </form>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-[#6E7B8A]">
+              Team chat is live-only for this match and is cleared automatically when the game
+              ends. Keep it respectful and do not share personal information.
+            </p>
+          </section>
+        )}
       </main>
 
       {/* Mobile Bottom Tab Bar (60px height; stays within 15% mobile sticky cap with 52px header) */}
@@ -1106,7 +1337,11 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
         aria-label="Game views"
         className="fixed right-0 bottom-0 left-0 z-40 border-t border-white/[0.08] bg-[#0B0E11]/95 backdrop-blur-md pb-safe lg:hidden"
       >
-        <div className="grid h-[58px] grid-cols-3 items-center">
+        <div
+          className={`grid h-[58px] items-center ${
+            isNormalPlayer ? 'grid-cols-4' : 'grid-cols-3'
+          }`}
+        >
           <button
             type="button"
             onClick={() => setTab('play')}
@@ -1153,6 +1388,28 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
             </span>
             <span>Players</span>
           </button>
+          {isNormalPlayer && (
+            <button
+              type="button"
+              onClick={() => setTab('chat')}
+              className={`relative flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
+                tab === 'chat' ? 'text-[#10B981]' : 'text-[#9BA7B4]'
+              }`}
+            >
+              {tab === 'chat' && (
+                <span className="absolute top-0 h-0.5 w-10 rounded-b-full bg-[#10B981]" />
+              )}
+              <span className="relative">
+                <MessageCircle className="h-5 w-5" />
+                {unreadChat > 0 && tab !== 'chat' && (
+                  <span className="absolute -top-1 -right-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#10B981] px-1 font-mono-tabular text-[9px] font-bold text-[#0B0E11]">
+                    {unreadChat > 9 ? '9+' : unreadChat}
+                  </span>
+                )}
+              </span>
+              <span>Chat</span>
+            </button>
+          )}
         </div>
       </nav>
 

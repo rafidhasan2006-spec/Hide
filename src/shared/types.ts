@@ -85,6 +85,14 @@ export interface GameNotification {
   playerName?: string;
 }
 
+export interface ChatMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  text: string;
+  timestamp: number;
+}
+
 export interface RoomResults {
   winner: WinnerTeam;
   reason: string;
@@ -351,6 +359,10 @@ export type ClientMessage =
       type: 'room:leave_lobby';
     }
   | {
+      type: 'chat:send';
+      text: string;
+    }
+  | {
       type: 'ping';
     };
 
@@ -395,6 +407,14 @@ export type ServerMessage =
   | {
       type: 'rejoin:denied';
       message: string;
+    }
+  | {
+      type: 'chat:history';
+      messages: ChatMessage[];
+    }
+  | {
+      type: 'chat:message';
+      message: ChatMessage;
     }
   | {
       type: 'error';

@@ -15,6 +15,7 @@ import {
   haversineMeters,
   isInsideBoundary,
   type ClientMessage,
+  type ChatMessage,
   type ConnectionState,
   type GameBoundary,
   type GameNotification,
@@ -55,6 +56,7 @@ interface ServerPlayer {
   outOfBoundsSince: number | null;
   outOfBoundsTimer: NodeJS.Timeout | null;
   lastAccuracyBroadcastAt?: number;
+  chatTimestamps?: number[];
   capturedAt?: number;
   leftAt?: number;
   outAt?: number;
@@ -72,6 +74,8 @@ interface GameRoom {
   settings: GameSettings;
   players: Map<string, ServerPlayer>;
   notifications: GameNotification[];
+  // Ephemeral private team chat for Normal Players only (never sent to the Impostor)
+  chatMessages: ChatMessage[];
   // Consecutive reliable inside-capture-radius counts keyed by normalPlayerId
   captureStreaks: Map<string, { count: number; lastSeenAt: number }>;
   // Scheduled location snapshots (STRICTLY refreshed on exact intervals)
@@ -96,6 +100,10 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_VERCEL = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_NOTIFICATIONS = 60;
+const MAX_CHAT_MESSAGE_LENGTH = 280;
+const MAX_CHAT_HISTORY = 100;
+const CHAT_RATE_WINDOW_MS = 5000;
+const CHAT_RATE_MAX_MESSAGES = 5;
 const MAX_PLAUSIBLE_SPEED_MPS = 18; // ~65 km/h ground foot limit
 const CAPTURE_STREAK_RESET_MS = 18000;
 const ENDED_ROOM_TTL_MS = 45 * 60 * 1000; // 45 min after end
@@ -385,6 +393,7 @@ function restoreRoomsFromSnapshot(parsed: PersistedRoom[]): number {
       settings: sanitizeSettings(DEFAULT_SETTINGS, r.settings),
       players,
       notifications: Array.isArray(r.notifications) ? r.notifications.slice(0, MAX_NOTIFICATIONS) : [],
+      chatMessages: [],
       captureStreaks: new Map(),
       impostorPingSnapshot: { lastUpdatedAt: null, markers: [] },
       normalPingSnapshot: { lastUpdatedAt: null, markers: [] },
@@ -617,6 +626,15 @@ function addNotification(
   return note;
 }
 
+function sendChatHistory(
+  ws: WebSocket | null,
+  room: GameRoom,
+  player: ServerPlayer
+): void {
+  if (room.phase !== 'ACTIVE' || player.role !== 'NORMAL') return;
+  send(ws, { type: 'chat:history', messages: room.chatMessages });
+}
+
 function computeCounts(room: GameRoom) {
   let activeNormal = 0;
   let capturedNormal = 0;
@@ -772,6 +790,7 @@ function purgeTemporaryLocationData(room: GameRoom): void {
   room.captureStreaks.clear();
   room.impostorPingSnapshot = { lastUpdatedAt: null, markers: [] };
   room.normalPingSnapshot = { lastUpdatedAt: null, markers: [] };
+  room.chatMessages = [];
   room.locationDataPurged = true;
 }
 
@@ -1278,6 +1297,7 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
       settings,
       players: new Map([[playerId, host]]),
       notifications: [],
+      chatMessages: [],
       captureStreaks: new Map(),
       impostorPingSnapshot: { lastUpdatedAt: null, markers: [] },
       normalPingSnapshot: { lastUpdatedAt: null, markers: [] },
@@ -1346,6 +1366,7 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
           sessionToken: existing.sessionToken,
           state: buildStateForPlayer(room, existing),
         });
+        sendChatHistory(ws, room, existing);
         addNotification(room, 'RECONNECT', `Player ${existing.name} reconnected.`, existing.name);
         broadcastState(room);
         return;
@@ -1444,6 +1465,7 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
       sessionToken: existing.sessionToken,
       state: buildStateForPlayer(room, existing),
     });
+    sendChatHistory(ws, room, existing);
     if (room.phase !== 'ENDED') {
       addNotification(room, 'RECONNECT', `Player ${existing.name} reconnected.`, existing.name);
     }
@@ -1506,6 +1528,7 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
       if (msg.approve) {
         target.status = 'ACTIVE';
         target.leftAt = undefined;
+        sendChatHistory(target.ws, room, target);
         addNotification(
           room,
           'RECONNECT',
@@ -1549,6 +1572,7 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
       room.phase = 'ACTIVE';
       room.startedAt = Date.now();
       room.locationDataPurged = false;
+      room.chatMessages = [];
       room.impostorPingSnapshot = { lastUpdatedAt: null, markers: [] };
       room.normalPingSnapshot = { lastUpdatedAt: null, markers: [] };
 
@@ -1559,6 +1583,7 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
         p.outOfBoundsSince = null;
         p.spoofWarning = false;
         p.spoofFlagReason = null;
+        p.chatTimestamps = [];
       }
 
       addNotification(
@@ -1697,6 +1722,49 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
       );
       broadcastState(room);
       checkWinConditions(room);
+      return;
+    }
+
+    case 'chat:send': {
+      // Private Normal-Player team chat. The Impostor can neither read nor send.
+      if (room.phase !== 'ACTIVE') return;
+      if (player.role !== 'NORMAL') return;
+      if (player.status !== 'ACTIVE') return;
+      const rawText = typeof msg.text === 'string' ? msg.text : '';
+      const text = rawText.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+      if (!text) return;
+
+      const now = Date.now();
+      const recent = (player.chatTimestamps ?? []).filter(
+        (t) => now - t < CHAT_RATE_WINDOW_MS
+      );
+      if (recent.length >= CHAT_RATE_MAX_MESSAGES) {
+        send(ws, {
+          type: 'error',
+          code: 'CHAT_RATE_LIMIT',
+          message: 'You are sending messages too quickly. Please wait a moment.',
+        });
+        return;
+      }
+      recent.push(now);
+      player.chatTimestamps = recent;
+
+      const chatMessage: ChatMessage = {
+        id: generateId('c'),
+        playerId: player.id,
+        playerName: player.name,
+        text,
+        timestamp: now,
+      };
+      room.chatMessages.push(chatMessage);
+      if (room.chatMessages.length > MAX_CHAT_HISTORY) {
+        room.chatMessages.splice(0, room.chatMessages.length - MAX_CHAT_HISTORY);
+      }
+      // Fan out strictly to Normal Players; never expose this channel to the Impostor.
+      for (const p of room.players.values()) {
+        if (p.role !== 'NORMAL') continue;
+        send(p.ws, { type: 'chat:message', message: chatMessage });
+      }
       return;
     }
   }

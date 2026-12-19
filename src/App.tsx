@@ -90,6 +90,8 @@ export default function App() {
     spoofWarning,
     lastError,
     setLastError,
+    chatMessages,
+    sendChatMessage,
     send,
     createRoom,
     joinRoom,
@@ -378,6 +380,8 @@ export default function App() {
             spoofWarning={spoofWarning}
             isLocating={isLocating}
             lastLocationSentAt={lastLocationSentAt}
+            chatMessages={chatMessages}
+            onSendChatMessage={sendChatMessage}
             onRequestGps={requestGpsFix}
             onSendLiveLocation={handleSendLiveLocation}
             onLeaveGame={() => send({ type: 'player:leave_game' })}
