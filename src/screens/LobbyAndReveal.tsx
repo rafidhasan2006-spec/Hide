@@ -3,12 +3,18 @@ import {
   BatteryLow,
   Check,
   Copy,
+  Crown,
   Link2,
   LogOut,
   MapPinPlus,
   Play,
+  Radar,
+  Share2,
   Shield,
   ShieldAlert,
+  ShieldCheck,
+  Timer,
+  Users,
   Wifi,
   WifiOff,
 } from 'lucide-react';
@@ -47,6 +53,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [shared, setShared] = useState(false);
   const [joinUrls, setJoinUrls] = useState<string[]>([]);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
@@ -146,24 +153,86 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
     }
   };
 
-  const canStart =
-    state.self.isHost &&
-    state.players.length >= 2 &&
-    state.settings.groundLevelSafetyConfirmed;
+  const handleShare = async () => {
+    if (!inviteUrl) return;
+    const shareData = {
+      title: 'Sector Zero — Join my match',
+      text: `Join my Sector Zero hide & seek match. Room code: ${state.roomCode}`,
+      url: inviteUrl,
+    };
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+        setShared(true);
+        window.setTimeout(() => setShared(false), 1800);
+        return;
+      }
+    } catch {
+      // User cancelled or sharing is unavailable; fall back to copying.
+    }
+    await copyInviteLink();
+  };
+
+  const gpsReadyCount = state.players.filter((p) => p.gpsReady).length;
+  const connectedCount = state.players.filter((p) => p.connection === 'CONNECTED').length;
+  const enoughPlayers = state.players.length >= 2;
+  const safetyConfirmed = state.settings.groundLevelSafetyConfirmed;
+  const canStart = state.self.isHost && enoughPlayers && safetyConfirmed;
+  const captureRadius = state.settings.captureRadiusMeters;
+  const impostorPing = Math.round(state.settings.impostorPingIntervalSeconds / 60);
+  const normalPing = Math.round(state.settings.normalPingIntervalSeconds / 60);
+
+  const checklist = [
+    {
+      label: `At least 2 players joined`,
+      detail: `${state.players.length} of 2 minimum`,
+      done: enoughPlayers,
+    },
+    {
+      label: 'Ground-level safety confirmed',
+      detail: safetyConfirmed ? 'Area cleared for play' : 'Host must confirm',
+      done: safetyConfirmed,
+    },
+    {
+      label: 'GPS readiness',
+      detail: `${gpsReadyCount} of ${state.players.length} ready`,
+      done: state.players.length > 0 && gpsReadyCount === state.players.length,
+    },
+  ];
 
   return (
-    <div className="flex min-h-dvh w-full flex-col bg-[#0B0E11]">
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0E11]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-8">
-          <div className="font-display text-xl font-bold tracking-wide text-white whitespace-nowrap">
-            Game Lobby
+    <div className="relative min-h-dvh w-full overflow-hidden bg-[#0B0E11]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[320px] bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.12),transparent_65%)]"
+      />
+
+      <header className="relative z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#10B981]/30 bg-[#10B981]/10">
+              <Radar className="h-5 w-5 text-[#10B981]" />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <div className="truncate font-display text-lg font-bold tracking-wide text-white">
+                Match Lobby
+              </div>
+              <div className="flex items-center gap-1.5 text-[10px] font-medium tracking-[0.16em] text-[#6E7B8A]">
+                ROOM <span className="font-mono-tabular text-[#10B981]">{state.roomCode}</span>
+              </div>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="hidden items-center gap-1.5 rounded-full border border-white/10 bg-[#141920] px-2.5 py-1 text-[11px] text-[#9BA7B4] sm:inline-flex">
+              <Users className="h-3 w-3" />
+              {state.players.length}/24
+            </span>
             {state.self.isHost ? (
               <button
                 type="button"
                 onClick={() => setConfirmEnd(true)}
-                className="min-h-[38px] rounded-lg border border-white/12 px-3 text-xs font-medium text-[#FCA5A5] hover:bg-[#EF4444]/10 whitespace-nowrap"
+                className="min-h-[38px] rounded-lg border border-white/12 px-3 text-xs font-medium text-[#FCA5A5] transition hover:bg-[#EF4444]/10 whitespace-nowrap"
               >
                 Close Room
               </button>
@@ -171,7 +240,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <button
                 type="button"
                 onClick={onLeaveLobbyLocal}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/12 px-3 text-xs font-medium text-[#9BA7B4] hover:text-white whitespace-nowrap"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/12 px-3 text-xs font-medium text-[#9BA7B4] transition hover:text-white whitespace-nowrap"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Exit Lobby
@@ -181,19 +250,38 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-6 px-4 py-6 sm:px-8 lg:grid-cols-12">
-        {/* Room Code & Players */}
-        <section className="flex flex-col gap-5 lg:col-span-5">
-          <div className="rounded-2xl border border-white/10 bg-[#141920] p-6">
-            <div className="text-xs font-medium text-[#9BA7B4]">Share Room Code</div>
-            <div className="mt-2 flex items-center justify-between gap-4">
-              <div className="font-mono-tabular text-4xl font-semibold tracking-[0.2em] text-white sm:text-5xl">
-                {state.roomCode}
+      <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-5 px-4 py-5 sm:px-8 sm:py-7 lg:grid-cols-12">
+        <section className="flex flex-col gap-4 lg:col-span-5">
+          <div className="relative overflow-hidden rounded-2xl border border-[#10B981]/25 bg-gradient-to-br from-[#10B981]/14 via-[#141920] to-[#141920] p-5">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full border-[14px] border-[#10B981]/10"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[10px] font-semibold tracking-[0.18em] text-[#6EE7B7]">
+                INVITE YOUR SQUAD
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0B0E11]/50 px-2 py-1 text-[10px] text-[#9BA7B4]">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#10B981]" />
+                {connectedCount} online
+              </span>
+            </div>
+
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <div className="flex min-w-0 gap-1.5" aria-label={`Room code ${state.roomCode}`}>
+                {state.roomCode.split('').map((char, index) => (
+                  <span
+                    key={`${char}-${index}`}
+                    className="flex h-11 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#0B0E11]/80 font-mono-tabular text-xl font-semibold text-white sm:h-12 sm:w-9 sm:text-2xl"
+                  >
+                    {char}
+                  </span>
+                ))}
               </div>
               <button
                 type="button"
                 onClick={copyCode}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-white/12 bg-[#0B0E11] px-4 text-xs font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-white/12 bg-[#0B0E11]/60 px-3.5 text-xs font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
               >
                 {copied ? (
                   <>
@@ -208,29 +296,49 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 )}
               </button>
             </div>
+
             {inviteUrl && (
-              <div className="mt-4 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0B0E11] px-3 py-2">
+              <div className="mt-4 space-y-2">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0B0E11]/70 px-3 py-2">
                   <span className="min-w-0 truncate font-mono-tabular text-[11px] text-[#10B981]">
                     {inviteUrl}
                   </span>
-                  <button
-                    type="button"
-                    onClick={copyInviteLink}
-                    className="inline-flex min-h-[32px] shrink-0 items-center gap-1.5 rounded-lg border border-white/12 px-2.5 text-[11px] font-medium text-white hover:bg-white/5 whitespace-nowrap"
-                  >
-                    {copiedLink ? (
-                      <>
-                        <Check className="h-3 w-3 text-[#10B981]" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Link2 className="h-3 w-3 text-[#9BA7B4]" />
-                        Invite Link
-                      </>
-                    )}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleShare}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/12 px-2.5 text-[11px] font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
+                    >
+                      {shared ? (
+                        <>
+                          <Check className="h-3 w-3 text-[#10B981]" />
+                          Shared
+                        </>
+                      ) : (
+                        <>
+                          <Share2 className="h-3 w-3 text-[#9BA7B4]" />
+                          Share
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={copyInviteLink}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/12 px-2.5 text-[11px] font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
+                    >
+                      {copiedLink ? (
+                        <>
+                          <Check className="h-3 w-3 text-[#10B981]" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Link2 className="h-3 w-3 text-[#9BA7B4]" />
+                          Link
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
                 {isDevPreview && (
                   <p className="text-[11px] text-[#9BA7B4]">
@@ -242,60 +350,100 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             )}
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#141920] p-5">
+          <div className="rounded-2xl border border-white/10 bg-[#141920] p-4 sm:p-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-white">Connected Players</h2>
-              <span className="font-mono-tabular text-xs text-[#9BA7B4]">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <Users className="h-4 w-4 text-[#9BA7B4]" />
+                Squad
+              </h2>
+              <span className="rounded-full border border-white/10 px-2.5 py-0.5 font-mono-tabular text-[11px] text-[#9BA7B4]">
                 {state.players.length} joined
               </span>
             </div>
 
-            <ul className="mt-3 divide-y divide-white/[0.06]">
-              {state.players.map((p) => (
-                <li
-                  key={p.id}
-                  className="flex min-h-[54px] items-center justify-between gap-3 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium text-white">
-                        {p.name}
+            <ul className="mt-3 space-y-2">
+              {state.players.map((p) => {
+                const initial = (p.name || '?').trim().charAt(0).toUpperCase();
+                return (
+                  <li
+                    key={p.id}
+                    className="flex min-h-[58px] items-center justify-between gap-3 rounded-xl border border-white/[0.06] bg-[#0B0E11]/60 px-3 py-2.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${
+                          p.isHost
+                            ? 'bg-[#10B981]/15 text-[#10B981]'
+                            : 'bg-[#38BDF8]/12 text-[#7DD3FC]'
+                        }`}
+                      >
+                        {initial}
                       </span>
-                      {p.id === state.self.id && (
-                        <span className="text-[11px] text-[#9BA7B4]">(You)</span>
-                      )}
-                      {p.isHost && (
-                        <span className="text-[11px] font-medium text-[#10B981]">Host</span>
-                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-medium text-white">{p.name}</span>
+                          {p.id === state.self.id && (
+                            <span className="text-[10px] text-[#6E7B8A]">(You)</span>
+                          )}
+                          {p.isHost && (
+                            <span className="inline-flex items-center gap-0.5 rounded-full bg-[#10B981]/12 px-1.5 py-0.5 text-[9px] font-semibold text-[#10B981]">
+                              <Crown className="h-2.5 w-2.5" /> HOST
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
+                          <span
+                            className={
+                              p.gpsReady ? 'text-[#10B981]' : 'text-[#F59E0B]'
+                            }
+                          >
+                            {p.gpsReady
+                              ? `GPS ready${
+                                  p.lastAccuracyMeters ? ` · ±${p.lastAccuracyMeters}m` : ''
+                                }`
+                              : 'GPS pending'}
+                          </span>
+                          {p.lowBattery && (
+                            <span className="inline-flex items-center gap-0.5 text-[#F59E0B]">
+                              · <BatteryLow className="h-3 w-3" /> Low
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#9BA7B4]">
-                      <span>
-                        {p.gpsReady
-                          ? `GPS Ready${p.lastAccuracyMeters ? ` (±${p.lastAccuracyMeters}m)` : ''}`
-                          : 'GPS Pending'}
-                      </span>
-                      {p.lowBattery && (
-                        <span className="inline-flex items-center gap-1 text-[#F59E0B]">
-                          · <BatteryLow className="h-3 w-3" /> Low battery
+                    <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
+                      {p.connection === 'CONNECTED' ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#10B981]/10 px-2 py-1 text-[#10B981]">
+                          <Wifi className="h-3 w-3" />
+                          Online
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#F59E0B]/10 px-2 py-1 text-[#F59E0B]">
+                          <WifiOff className="h-3 w-3" />
+                          {p.connection === 'RECONNECTING' ? 'Reconnecting' : 'Offline'}
                         </span>
                       )}
                     </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-xs shrink-0">
-                    {p.connection === 'CONNECTED' ? (
-                      <span className="inline-flex items-center gap-1 text-[#10B981]">
-                        <Wifi className="h-3.5 w-3.5" />
-                        Online
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[#F59E0B]">
-                        <WifiOff className="h-3.5 w-3.5" />
-                        {p.connection === 'RECONNECTING' ? 'Reconnecting' : 'Offline'}
-                      </span>
-                    )}
+                  </li>
+                );
+              })}
+
+              {!enoughPlayers && (
+                <li className="flex min-h-[58px] items-center gap-3 rounded-xl border border-dashed border-white/12 px-3 py-2.5">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-dashed border-white/15 text-[#6E7B8A]">
+                    <Users className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <div className="text-xs font-medium text-[#CBD5E1]">
+                      Waiting for {2 - state.players.length} more player
+                      {2 - state.players.length === 1 ? '' : 's'}…
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-[#6E7B8A]">
+                      Share the room code or invite link above.
+                    </div>
                   </div>
                 </li>
-              ))}
+              )}
             </ul>
           </div>
 
@@ -305,84 +453,199 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
             </div>
           )}
 
-          {state.self.isHost ? (
-            <div className="space-y-2.5">
-              {!state.settings.groundLevelSafetyConfirmed && onUpdateSettings && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateSettings({ groundLevelSafetyConfirmed: true })
-                  }
-                  className="min-h-[42px] w-full rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 text-xs font-medium text-[#FDE68A] hover:bg-[#F59E0B]/20"
-                >
-                  Confirm Ground-Level Safety Rules to Enable Start
-                </button>
+          <div className="rounded-2xl border border-white/10 bg-[#141920] p-4 sm:p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-white">Launch checklist</h2>
+              <span className="text-[10px] font-medium tracking-[0.14em] text-[#6E7B8A]">
+                NO PAUSE · NO TIMER
+              </span>
+            </div>
+
+            <ul className="mt-3 space-y-2">
+              {checklist.map((item) => (
+                <li key={item.label} className="flex items-center gap-3">
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border ${
+                      item.done
+                        ? 'border-[#10B981]/40 bg-[#10B981]/15 text-[#10B981]'
+                        : 'border-white/12 bg-[#0B0E11] text-[#6E7B8A]'
+                    }`}
+                  >
+                    {item.done ? <Check className="h-3.5 w-3.5" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className={`text-xs font-medium ${
+                        item.done ? 'text-white' : 'text-[#CBD5E1]'
+                      }`}
+                    >
+                      {item.label}
+                    </div>
+                    <div className="text-[10px] text-[#6E7B8A]">{item.detail}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <div className="mt-4 border-t border-white/[0.07] pt-4">
+              {state.self.isHost ? (
+                <div className="space-y-2.5">
+                  {!safetyConfirmed && onUpdateSettings && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSettings({ groundLevelSafetyConfirmed: true })}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-4 text-xs font-semibold text-[#FDE68A] transition hover:bg-[#F59E0B]/20"
+                    >
+                      <ShieldCheck className="h-4 w-4" />
+                      Confirm Ground-Level Safety Rules
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onStartGame}
+                    disabled={!canStart}
+                    className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#10B981] text-base font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <Play className="h-5 w-5 fill-current" />
+                    Start Game
+                  </button>
+                  <p className="text-center text-[11px] leading-relaxed text-[#9BA7B4]">
+                    {!enoughPlayers
+                      ? `Waiting for ${2 - state.players.length} more player${
+                          2 - state.players.length === 1 ? '' : 's'
+                        } before launch.`
+                      : !safetyConfirmed
+                      ? 'Confirm the ground-level safety rules to unlock launch.'
+                      : `Ready with ${state.players.length} players. One random Impostor will be assigned.`}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[#0B0E11]/70 px-3.5 py-3">
+                  <span className="relative flex h-2.5 w-2.5 shrink-0">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10B981] opacity-60" />
+                    <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#10B981]" />
+                  </span>
+                  <div>
+                    <div className="text-xs font-medium text-white">Waiting for the Host</div>
+                    <div className="mt-0.5 text-[10px] text-[#9BA7B4]">
+                      Roles are assigned privately and randomly when the match starts.
+                    </div>
+                  </div>
+                </div>
               )}
-              <button
-                type="button"
-                onClick={onStartGame}
-                disabled={!canStart}
-                className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#10B981] text-base font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <Play className="h-5 w-5 fill-current" />
-                Start Game
-              </button>
-              <p className="text-center text-xs text-[#9BA7B4]">
-                {state.players.length < 2
-                  ? `Waiting for ${2 - state.players.length} more player to join (${state.players.length}/2 minimum).`
-                  : state.settings.groundLevelSafetyConfirmed
-                  ? `Ready to launch with ${state.players.length} players. One random Impostor will be assigned.`
-                  : 'Confirm ground-level safety rules above to launch.'}
-              </p>
             </div>
-          ) : (
-            <div className="rounded-xl border border-white/10 bg-[#141920] px-4 py-4 text-center text-sm text-[#9BA7B4]">
-              Waiting for Host to start the match. Roles are assigned privately and randomly.
-            </div>
-          )}
+          </div>
         </section>
 
-        {/* Boundary Preview */}
-        <section className="flex flex-col gap-3 lg:col-span-7">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-white">{state.boundary.label}</h2>
-              <p className="text-xs text-[#9BA7B4]">
-                {state.boundary.shape === 'CIRCLE'
-                  ? `Circular boundary · ${state.boundary.radiusMeters}m radius`
-                  : `Custom polygon · ${state.boundary.polygon.length} vertices`}
-                {' · '}
-                Capture {state.settings.captureRadiusMeters}m
-              </p>
+        <section className="flex flex-col gap-4 lg:col-span-7">
+          <div className="rounded-2xl border border-white/10 bg-[#141920] p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <MapPinPlus className="h-4 w-4 text-[#10B981]" />
+                  <h2 className="text-sm font-semibold text-white">{state.boundary.label}</h2>
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="rounded-full border border-white/10 bg-[#0B0E11] px-2 py-0.5 text-[#9BA7B4]">
+                    {state.boundary.shape === 'CIRCLE'
+                      ? `${state.boundary.radiusMeters}m radius`
+                      : `${state.boundary.polygon.length} vertices`}
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-[#0B0E11] px-2 py-0.5 text-[#9BA7B4]">
+                    Capture {captureRadius}m
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-[#0B0E11] px-2 py-0.5 text-[#9BA7B4]">
+                    Ground level
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddLiveLocation}
+                disabled={isLocating}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 text-xs font-semibold text-[#0B0E11] transition hover:bg-[#56C9FA] disabled:opacity-60 whitespace-nowrap"
+              >
+                <MapPinPlus className="h-3.5 w-3.5" />
+                {isLocating
+                  ? 'Locating...'
+                  : state.self.isHost && state.boundary.shape === 'POLYGON'
+                  ? 'Add Live Point'
+                  : 'Add Live Location'}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleAddLiveLocation}
-              disabled={isLocating}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 text-xs font-semibold text-[#0B0E11] hover:bg-[#56C9FA] disabled:opacity-60 whitespace-nowrap"
-            >
-              <MapPinPlus className="h-3.5 w-3.5" />
-              {isLocating
-                ? 'Locating...'
-                : state.self.isHost && state.boundary.shape === 'POLYGON'
-                ? 'Add Live Point'
-                : 'Add Live Location'}
-            </button>
+
+            <div className="mt-3">
+              <TacticalMap
+                boundary={state.boundary}
+                ownLocation={ownLocation}
+                editable={state.self.isHost}
+                onChangeBoundary={state.self.isHost ? onUpdateBoundary : undefined}
+                focusTarget={focusTarget}
+                onRequestGps={handleAddLiveLocation}
+                className="h-[320px] sm:h-[400px] lg:h-[430px]"
+              />
+            </div>
+
+            {state.self.isHost && (
+              <p className="mt-2 text-[10px] text-[#6E7B8A]">
+                Host tip: tap the map to move the boundary center, or use Add Live Location to
+                center it on your position.
+              </p>
+            )}
           </div>
 
-          <TacticalMap
-            boundary={state.boundary}
-            ownLocation={ownLocation}
-            editable={state.self.isHost}
-            onChangeBoundary={state.self.isHost ? onUpdateBoundary : undefined}
-            focusTarget={focusTarget}
-            onRequestGps={handleAddLiveLocation}
-            className="h-[360px] sm:h-[420px] lg:h-[520px] lg:min-h-[440px]"
-          />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
+              <div className="flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
+                <Shield className="h-3 w-3 text-[#10B981]" /> Capture radius
+              </div>
+              <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">
+                {captureRadius}m
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
+              <div className="flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
+                <Radar className="h-3 w-3 text-[#38BDF8]" /> Impostor ping
+              </div>
+              <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">
+                {impostorPing} min
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
+              <div className="flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
+                <Radar className="h-3 w-3 text-[#F59E0B]" /> Normal ping
+              </div>
+              <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">
+                {normalPing} min
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
+              <div className="flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
+                <Timer className="h-3 w-3 text-[#9BA7B4]" /> Time limit
+              </div>
+              <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">None</div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
+              <div className="flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
+                <ShieldCheck className="h-3 w-3 text-[#9BA7B4]" /> Max GPS error
+              </div>
+              <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">
+                {state.settings.maxCaptureAccuracyMeters}m
+              </div>
+            </div>
+            <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
+              <div className="flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
+                <Users className="h-3 w-3 text-[#9BA7B4]" /> Players
+              </div>
+              <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">
+                {state.players.length}/24
+              </div>
+            </div>
+          </div>
 
-          <p className="text-xs text-[#9BA7B4]">
-            Ground-level safety confirmed · No countdown timer · No pause during active play ·
-            No proximity alerts when Impostor approaches.
+          <p className="text-[11px] leading-relaxed text-[#6E7B8A]">
+            Ground-level safety confirmed · No countdown timer · No pause during active play · No
+            proximity alerts when the Impostor approaches.
           </p>
         </section>
       </main>
@@ -421,30 +684,45 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
-    <div className="flex min-h-dvh w-full flex-col items-center justify-center bg-[#0B0E11] px-5 py-10">
-      <div className="w-full max-w-md rounded-3xl border border-white/12 bg-[#141920] p-7 text-center sm:p-9">
-        <p className="text-xs font-medium tracking-wider text-[#9BA7B4]">
-          Private role assignment · Keep screen hidden
+    <div className="relative flex min-h-dvh w-full flex-col items-center justify-center overflow-hidden bg-[#0B0E11] px-5 py-10">
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_at_top,${
+          isImpostor ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.16)'
+        },transparent_65%)]`}
+      />
+      <div className="relative w-full max-w-md rounded-3xl border border-white/12 bg-[#141920] p-7 text-center shadow-2xl shadow-black/40 sm:p-9">
+        <p className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0B0E11] px-3 py-1 text-[10px] font-medium tracking-[0.14em] text-[#9BA7B4]">
+          <Shield className="h-3 w-3" />
+          PRIVATE ROLE ASSIGNMENT
         </p>
 
-        <div className="relative mx-auto mt-6 flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#0B0E11]">
+        <div className="relative mx-auto mt-6 flex h-36 w-36 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#0B0E11]">
+          <div
+            aria-hidden="true"
+            className={`absolute inset-0 opacity-40 ${
+              isImpostor
+                ? 'bg-[radial-gradient(circle,rgba(239,68,68,0.35),transparent_65%)]'
+                : 'bg-[radial-gradient(circle,rgba(16,185,129,0.35),transparent_65%)]'
+            }`}
+          />
           {!imgFailed ? (
             <img
               src={isImpostor ? IMPOSTOR_IMG : PLAYER_IMG}
               alt={isImpostor ? 'Impostor tactical emblem' : 'Normal Player shield emblem'}
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
-              className="h-full w-full object-cover"
+              className="relative h-full w-full object-cover"
             />
           ) : isImpostor ? (
-            <ShieldAlert className="h-16 w-16 text-[#EF4444]" />
+            <ShieldAlert className="relative h-14 w-14 text-[#EF4444]" />
           ) : (
-            <Shield className="h-16 w-16 text-[#10B981]" />
+            <Shield className="relative h-14 w-14 text-[#10B981]" />
           )}
         </div>
 
         <h1
-          className={`mt-6 font-display text-5xl font-bold tracking-wide ${
+          className={`mt-5 font-display text-5xl font-bold tracking-wide ${
             isImpostor ? 'text-[#EF4444]' : 'text-[#10B981]'
           }`}
         >
@@ -457,7 +735,22 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
             : 'Hide inside the permitted ground-level area and avoid being captured. Do not reveal your position.'}
         </p>
 
-        <div className="mt-6 space-y-2 border-t border-white/[0.08] pt-5 text-left text-xs text-[#9BA7B4]">
+        <div className="mt-5 grid grid-cols-2 gap-2 text-left">
+          <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11] p-3">
+            <div className="text-[10px] uppercase tracking-wider text-[#6E7B8A]">Your pings</div>
+            <div className="mt-0.5 font-mono-tabular text-sm font-semibold text-white">
+              {isImpostor ? impostorPingMinutes : normalPingMinutes} min
+            </div>
+          </div>
+          <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11] p-3">
+            <div className="text-[10px] uppercase tracking-wider text-[#6E7B8A]">Capture</div>
+            <div className="mt-0.5 font-mono-tabular text-sm font-semibold text-white">
+              {captureRadiusMeters}m
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-4 text-left text-xs text-[#9BA7B4]">
           <p>
             <strong className="text-white">Location updates:</strong>{' '}
             {isImpostor
@@ -477,7 +770,7 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
         <button
           type="button"
           onClick={onContinue}
-          className={`mt-7 min-h-[52px] w-full rounded-xl text-base font-semibold transition active:scale-[0.98] ${
+          className={`mt-6 min-h-[52px] w-full rounded-xl text-base font-semibold transition active:scale-[0.98] ${
             isImpostor
               ? 'bg-[#EF4444] text-white hover:bg-[#F25959]'
               : 'bg-[#10B981] text-[#0B0E11] hover:bg-[#16CC90]'
@@ -485,6 +778,7 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
         >
           Enter Active Match
         </button>
+        <p className="mt-2 text-[10px] text-[#6E7B8A]">Keep this screen hidden from other players.</p>
       </div>
     </div>
   );

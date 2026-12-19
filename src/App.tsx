@@ -471,6 +471,7 @@ export default function App() {
         return (
           <MainMenu
             stats={stats}
+            history={history}
             savedSession={session}
             socketStatus={socketStatus}
             onCreateGame={() => {

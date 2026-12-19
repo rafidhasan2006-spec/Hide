@@ -1,13 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   CheckSquare,
+  Circle,
+  Hexagon,
   LocateFixed,
+  LogIn,
   MapPinPlus,
   Navigation,
+  Radar,
   ShieldCheck,
   Square,
+  Target,
   Trash2,
+  Users,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { TacticalMap, type MapFocusTarget } from '../components/TacticalMap.tsx';
 import type { GpsPermissionState, GpsReading } from '../lib/useDeviceTelemetry.ts';
@@ -206,23 +215,35 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-[#0B0E11]">
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0E11]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-8">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-8">
           <button
             type="button"
             onClick={() => {
               onToggleLivePreview(false);
               onBack();
             }}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-sm text-[#9BA7B4] hover:text-white"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-sm text-[#9BA7B4] transition hover:text-white"
           >
             <ArrowLeft className="h-4 w-4" />
             Back
           </button>
-          <h1 className="font-display text-xl font-bold tracking-wide text-white">
-            Create Game
-          </h1>
-          <div className="w-16" />
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#10B981]/30 bg-[#10B981]/10">
+              <Target className="h-4 w-4 text-[#10B981]" />
+            </span>
+            <div className="min-w-0 leading-tight">
+              <h1 className="truncate font-display text-lg font-bold tracking-wide text-white sm:text-xl">
+                Host a Match
+              </h1>
+              <p className="hidden text-[10px] font-medium tracking-[0.14em] text-[#6E7B8A] sm:block">
+                DEFINE FIELD · SET RULES · OPEN LOBBY
+              </p>
+            </div>
+          </div>
+          <span className="hidden shrink-0 rounded-full border border-white/10 bg-[#141920] px-2.5 py-1 text-[10px] font-medium text-[#9BA7B4] sm:inline-flex">
+            Step 1 of 2
+          </span>
         </div>
       </header>
 
@@ -234,34 +255,41 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
         <section className="flex flex-col gap-3 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-white">Permitted playing area</h2>
-              <p className="text-xs text-[#9BA7B4]">
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-[#10B981]/12 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#10B981]">
+                  01
+                </span>
+                <h2 className="text-sm font-semibold text-white">Permitted playing area</h2>
+              </div>
+              <p className="mt-1 text-xs text-[#9BA7B4]">
                 {boundary.shape === 'CIRCLE'
                   ? 'Tap the map or add your live location to center the boundary.'
                   : 'Walk around and tap Add Live Location (or tap map) to place corners.'}
               </p>
             </div>
-            <div className="flex items-center gap-1 rounded-lg bg-[#141920] p-1">
+            <div className="flex items-center gap-1 rounded-xl border border-white/[0.07] bg-[#141920] p-1">
               <button
                 type="button"
                 onClick={() => setBoundary((b) => ({ ...b, shape: 'CIRCLE' }))}
-                className={`min-h-[34px] rounded-md px-3 text-xs font-medium transition ${
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition ${
                   boundary.shape === 'CIRCLE'
                     ? 'bg-[#10B981] text-[#0B0E11]'
                     : 'text-[#9BA7B4] hover:text-white'
                 }`}
               >
+                <Circle className="h-3 w-3" />
                 Circle
               </button>
               <button
                 type="button"
                 onClick={() => setBoundary((b) => ({ ...b, shape: 'POLYGON' }))}
-                className={`min-h-[34px] rounded-md px-3 text-xs font-medium transition ${
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition ${
                   boundary.shape === 'POLYGON'
                     ? 'bg-[#10B981] text-[#0B0E11]'
                     : 'text-[#9BA7B4] hover:text-white'
                 }`}
               >
+                <Hexagon className="h-3 w-3" />
                 Polygon
               </button>
             </div>
@@ -341,29 +369,53 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
               {boundary.shape === 'CIRCLE' ? (
-                <div className="flex flex-1 items-center gap-3 min-w-[200px]">
-                  <label
-                    htmlFor="radius-slider"
-                    className="text-xs font-medium text-[#9BA7B4] whitespace-nowrap"
-                  >
-                    Radius
-                  </label>
-                  <input
-                    id="radius-slider"
-                    type="range"
-                    min={40}
-                    max={600}
-                    step={10}
-                    value={boundary.radiusMeters}
-                    onChange={(e) => {
-                      userAdjustedBoundaryRef.current = true;
-                      setBoundary((b) => ({ ...b, radiusMeters: Number(e.target.value) }));
-                    }}
-                    className="h-2 flex-1 cursor-pointer accent-[#10B981]"
-                  />
-                  <span className="w-14 text-right font-mono-tabular text-sm font-medium text-white">
-                    {boundary.radiusMeters}m
-                  </span>
+                <div className="flex min-w-[200px] flex-1 flex-col gap-2">
+                  <div className="flex items-center gap-3">
+                    <label
+                      htmlFor="radius-slider"
+                      className="text-xs font-medium text-[#9BA7B4] whitespace-nowrap"
+                    >
+                      Radius
+                    </label>
+                    <input
+                      id="radius-slider"
+                      type="range"
+                      min={40}
+                      max={600}
+                      step={10}
+                      value={boundary.radiusMeters}
+                      onChange={(e) => {
+                        userAdjustedBoundaryRef.current = true;
+                        setBoundary((b) => ({ ...b, radiusMeters: Number(e.target.value) }));
+                      }}
+                      className="h-2 flex-1 cursor-pointer accent-[#10B981]"
+                    />
+                    <span className="w-14 text-right font-mono-tabular text-sm font-medium text-white">
+                      {boundary.radiusMeters}m
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-[#6E7B8A]">
+                      Presets
+                    </span>
+                    {[60, 120, 250, 400].map((radius) => (
+                      <button
+                        key={radius}
+                        type="button"
+                        onClick={() => {
+                          userAdjustedBoundaryRef.current = true;
+                          setBoundary((b) => ({ ...b, radiusMeters: radius }));
+                        }}
+                        className={`min-h-[26px] rounded-md border px-2 text-[11px] font-medium transition ${
+                          boundary.radiusMeters === radius
+                            ? 'border-[#10B981]/45 bg-[#10B981]/12 text-[#10B981]'
+                            : 'border-white/10 bg-[#0B0E11] text-[#9BA7B4] hover:text-white'
+                        }`}
+                      >
+                        {radius}m
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <div className="flex items-center gap-3">
@@ -407,6 +459,17 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
         {/* Configuration Column */}
         <section className="flex flex-col gap-5 lg:col-span-5">
           <div className="rounded-2xl border border-white/10 bg-[#141920] p-5">
+            <div className="mb-4 flex items-center gap-2.5 border-b border-white/[0.07] pb-4">
+              <span className="rounded-md bg-[#10B981]/12 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#10B981]">
+                02
+              </span>
+              <div>
+                <div className="text-sm font-semibold text-white">Host &amp; field details</div>
+                <div className="text-[10px] text-[#6E7B8A]">
+                  Shown in the lobby for your squad
+                </div>
+              </div>
+            </div>
             <div className="space-y-4">
               <div>
                 <label htmlFor="host-name" className="block text-xs font-medium text-[#9BA7B4]">
@@ -439,7 +502,12 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               </div>
             </div>
 
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/[0.08] pt-5 text-xs">
+            <div className="mt-5 border-t border-white/[0.08] pt-4">
+              <div className="mb-3 flex items-center gap-2">
+                <Target className="h-3.5 w-3.5 text-[#38BDF8]" />
+                <span className="text-xs font-semibold text-white">Capture &amp; GPS rules</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <span className="text-[#9BA7B4]">Capture radius</span>
                 <div className="mt-1 flex items-center gap-2">
@@ -481,18 +549,40 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                   <span className="text-[#9BA7B4]">m</span>
                 </div>
               </div>
+              </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-4 text-xs text-[#9BA7B4]">
-              <span>Impostor ping: <strong className="font-mono-tabular text-white">{Math.round(settings.impostorPingIntervalSeconds / 60)} min</strong></span>
-              <span>Normal ping: <strong className="font-mono-tabular text-white">{Math.round(settings.normalPingIntervalSeconds / 60)} min</strong></span>
-              <span>Time limit: <strong className="text-white">None</strong></span>
+            <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-4 text-center text-[10px] text-[#9BA7B4]">
+              <div className="rounded-lg border border-white/[0.06] bg-[#0B0E11] px-2 py-2">
+                <Radar className="mx-auto h-3.5 w-3.5 text-[#38BDF8]" />
+                <div className="mt-1 font-mono-tabular text-sm font-semibold text-white">
+                  {Math.round(settings.impostorPingIntervalSeconds / 60)} min
+                </div>
+                Impostor pings
+              </div>
+              <div className="rounded-lg border border-white/[0.06] bg-[#0B0E11] px-2 py-2">
+                <Radar className="mx-auto h-3.5 w-3.5 text-[#F59E0B]" />
+                <div className="mt-1 font-mono-tabular text-sm font-semibold text-white">
+                  {Math.round(settings.normalPingIntervalSeconds / 60)} min
+                </div>
+                Normal pings
+              </div>
+              <div className="rounded-lg border border-white/[0.06] bg-[#0B0E11] px-2 py-2">
+                <Users className="mx-auto h-3.5 w-3.5 text-[#10B981]" />
+                <div className="mt-1 font-mono-tabular text-sm font-semibold text-white">
+                  None
+                </div>
+                Time limit
+              </div>
             </div>
           </div>
 
           {/* Mandatory Ground-Level Safety Declaration */}
           <div className="rounded-2xl border border-white/10 bg-[#141920] p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+            <div className="flex items-center gap-2.5 text-sm font-semibold text-white">
+              <span className="rounded-md bg-[#F59E0B]/12 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#F59E0B]">
+                03
+              </span>
               <ShieldCheck className="h-4 w-4 text-[#10B981]" />
               Ground-level safety rules
             </div>
@@ -534,11 +624,24 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             </div>
           )}
 
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#9BA7B4]">
+            <span className="inline-flex items-center gap-1.5">
+              <Users className="h-3.5 w-3.5 text-[#10B981]" /> 2+ players
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Target className="h-3.5 w-3.5 text-[#38BDF8]" /> {settings.captureRadiusMeters}m capture
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-[#F59E0B]" /> ±{settings.maxCaptureAccuracyMeters}m GPS
+            </span>
+          </div>
+
           <button
             type="submit"
-            className="min-h-[52px] w-full rounded-xl bg-[#10B981] text-base font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98]"
+            className="inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#10B981] text-base font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98]"
           >
-            Create Lobby Room
+            Open Lobby &amp; Get Room Code
+            <ArrowRight className="h-5 w-5" />
           </button>
         </section>
       </form>
@@ -662,34 +765,55 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-[#0B0E11]">
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0E11]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-4xl items-center justify-between px-4 sm:px-8">
+      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4 sm:px-8">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-sm text-[#9BA7B4] hover:text-white"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-sm text-[#9BA7B4] transition hover:text-white"
           >
             <ArrowLeft className="h-4 w-4" />
             Back
           </button>
-          <h1 className="font-display text-xl font-bold tracking-wide text-white">
-            Join Game
-          </h1>
-          <div className="w-16" />
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10">
+              <LogIn className="h-4 w-4 text-[#38BDF8]" />
+            </span>
+            <div className="leading-tight">
+              <h1 className="font-display text-lg font-bold tracking-wide text-white sm:text-xl">
+                Join Game
+              </h1>
+              <p className="hidden text-[10px] font-medium tracking-[0.14em] text-[#6E7B8A] sm:block">
+                ENTER CODE · CONNECT · PLAY
+              </p>
+            </div>
+          </div>
+          <span className="hidden w-16 sm:block" />
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-5 py-10">
+      <main className="relative mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-5 py-10">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[300px] bg-[radial-gradient(ellipse_at_top,rgba(56,189,248,0.12),transparent_65%)]"
+        />
         <form
           onSubmit={handleSubmit}
-          className="rounded-2xl border border-white/10 bg-[#141920] p-6 sm:p-8"
+          className="relative rounded-3xl border border-white/10 bg-[#141920] p-6 shadow-2xl shadow-black/30 sm:p-8"
         >
-          <h2 className="font-display text-3xl font-bold tracking-wide text-white">
-            Enter room details
-          </h2>
-          <p className="mt-1.5 text-sm text-[#9BA7B4]">
-            Enter the 6-character Room Code or paste the full Invitation Link from the Host.
-          </p>
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#38BDF8]/25 bg-[#38BDF8]/10">
+              <Users className="h-5 w-5 text-[#38BDF8]" />
+            </span>
+            <div>
+              <h2 className="font-display text-2xl font-bold tracking-wide text-white sm:text-3xl">
+                Enter room details
+              </h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-[#9BA7B4]">
+                Use the 6-character Room Code or paste the full invite link from the Host.
+              </p>
+            </div>
+          </div>
 
           <div className="mt-6 space-y-4">
             <div>
@@ -731,7 +855,7 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
               />
               {roomCheck.status !== 'idle' && (
                 <p
-                  className={`mt-2 text-xs ${
+                  className={`mt-2 flex items-start gap-1.5 text-xs ${
                     roomCheck.status === 'found'
                       ? 'text-[#10B981]'
                       : roomCheck.status === 'checking'
@@ -739,6 +863,15 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
                       : 'text-[#F59E0B]'
                   }`}
                 >
+                  <span
+                    className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
+                      roomCheck.status === 'found'
+                        ? 'bg-[#10B981]'
+                        : roomCheck.status === 'checking'
+                        ? 'animate-pulse bg-[#9BA7B4]'
+                        : 'bg-[#F59E0B]'
+                    }`}
+                  />
                   {roomCheck.message}
                 </p>
               )}
@@ -766,7 +899,8 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
               </button>
             </div>
             {gpsStatus === 'granted' && gpsReading && (
-              <p className="mt-2 font-mono-tabular text-[11px] text-[#10B981]">
+              <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#10B981]/20 bg-[#10B981]/[0.07] px-2.5 py-1.5 font-mono-tabular text-[11px] text-[#10B981]">
+                <Target className="h-3 w-3" />
                 Ready · {gpsReading.lat.toFixed(5)}, {gpsReading.lng.toFixed(5)} (±
                 {Math.round(gpsReading.accuracy)}m)
               </p>
@@ -783,10 +917,36 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
           <button
             type="submit"
             disabled={socketStatus !== 'connected'}
-            className="mt-6 min-h-[52px] w-full rounded-xl bg-[#10B981] text-base font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98] disabled:opacity-50"
+            className="mt-6 inline-flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#10B981] text-base font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98] disabled:opacity-50"
           >
-            {socketStatus === 'connected' ? 'Join Lobby' : 'Connecting to Server...'}
+            {socketStatus === 'connected' ? (
+              <>
+                <LogIn className="h-5 w-5" />
+                Join Lobby
+              </>
+            ) : socketStatus === 'connecting' ? (
+              <>
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0B0E11]/30 border-t-[#0B0E11]" />
+                Connecting to Server...
+              </>
+            ) : (
+              <>
+                <WifiOff className="h-4 w-4" />
+                Server Offline — Retrying
+              </>
+            )}
           </button>
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[10px] text-[#6E7B8A]">
+            {socketStatus === 'connected' ? (
+              <>
+                <Wifi className="h-3 w-3 text-[#10B981]" /> Realtime game server connected
+              </>
+            ) : (
+              <>
+                <WifiOff className="h-3 w-3 text-[#F59E0B]" /> Waiting for the game server
+              </>
+            )}
+          </p>
         </form>
       </main>
     </div>

@@ -493,7 +493,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-2xl border border-white/10 bg-[#0d1218] ${className}`}
+      className={`relative isolate w-full overflow-hidden rounded-2xl border border-white/10 bg-[#0d1218] ${className}`}
     >
       {/* Offline fallback grid pattern visible when map tiles are unavailable */}
       <div
