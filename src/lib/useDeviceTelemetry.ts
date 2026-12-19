@@ -64,7 +64,9 @@ export function useDeviceTelemetry(activeTracking: boolean) {
           lng: pos.coords.longitude,
           accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 20,
           speed: pos.coords.speed,
-          timestamp: pos.timestamp || Date.now(),
+          // Use receipt time so stationary/desktop devices with cached browser fixes
+          // are not treated as stale by the server's timestamp checks.
+          timestamp: Date.now(),
           source: 'gps',
         };
         setGpsStatus('granted');
@@ -140,36 +142,88 @@ export function useDeviceTelemetry(activeTracking: boolean) {
       return;
     }
 
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        setGpsStatus('granted');
-        setGpsError(null);
-        setLastReading({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : 20,
-          speed: pos.coords.speed,
-          timestamp: pos.timestamp || Date.now(),
-          source: 'gps',
-        });
-      },
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          setGpsStatus('denied');
-          setGpsError('Location access denied. Enable GPS permission to use live location.');
-          setLivePreview(false);
-        } else if (err.code === err.POSITION_UNAVAILABLE) {
-          setGpsError('Searching for GPS signal...');
-        }
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 3000,
-        timeout: 15000,
+    let disposed = false;
+    let gotFix = false;
+
+    const applyFix = (pos: GeolocationPosition, fallbackAccuracy: number) => {
+      if (disposed) return;
+      gotFix = true;
+      setGpsStatus('granted');
+      setGpsError(null);
+      setLastReading({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: Number.isFinite(pos.coords.accuracy) ? pos.coords.accuracy : fallbackAccuracy,
+        speed: pos.coords.speed,
+        // Receipt time keeps live updates flowing even when the OS reuses an
+        // unchanged cached fix (common on laptops / stationary phones).
+        timestamp: Date.now(),
+        source: 'gps',
+      });
+    };
+
+    const startWatch = () => {
+      if (disposed) return;
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
       }
-    );
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => applyFix(pos, 20),
+        (err) => {
+          if (err.code === err.PERMISSION_DENIED) {
+            setGpsStatus('denied');
+            setGpsError('Location access denied. Enable GPS permission to use live location.');
+            setLivePreview(false);
+          } else if (err.code === err.POSITION_UNAVAILABLE) {
+            setGpsError('Searching for GPS signal...');
+          }
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 3000,
+          timeout: 15000,
+        }
+      );
+    };
+
+    startWatch();
+
+    // If high-accuracy GPS is slow to lock (indoors / laptops), grab a quick
+    // network-based fix so the live location appears on the map right away.
+    const fallbackTimer = window.setTimeout(() => {
+      if (disposed || gotFix) return;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => applyFix(pos, 50),
+        () => {},
+        {
+          enableHighAccuracy: false,
+          maximumAge: 60000,
+          timeout: 10000,
+        }
+      );
+    }, 6000);
+
+    // Some mobile browsers suspend geolocation watchers while backgrounded.
+    // Re-arm the watcher whenever the app returns to the foreground.
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        startWatch();
+        if (!gotFix) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => applyFix(pos, 50),
+            () => {},
+            { enableHighAccuracy: false, maximumAge: 30000, timeout: 10000 }
+          );
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
+      disposed = true;
+      window.clearTimeout(fallbackTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (watchIdRef.current !== null && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;

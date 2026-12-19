@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Crosshair, LocateFixed, RotateCcw } from 'lucide-react';
+import { Crosshair, LocateFixed, RotateCcw, RotateCw } from 'lucide-react';
 import {
   formatClockTime,
   type GameBoundary,
@@ -55,7 +55,11 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   const pingLayerRef = useRef<L.LayerGroup | null>(null);
   const selfLayerRef = useRef<L.LayerGroup | null>(null);
   const hasCenteredOnceRef = useRef(false);
-  const [tileMode, setTileMode] = useState<'carto' | 'osm' | 'offline'>('carto');
+  const hadOwnLocationRef = useRef(false);
+  const followSelfRef = useRef(true);
+  const lastFollowedRef = useRef<{ lat: number; lng: number } | null>(null);
+  const applyProviderRef = useRef<((index: number) => void) | null>(null);
+  const [tileMode, setTileMode] = useState<'osm' | 'osm-de' | 'esri' | 'offline'>('osm');
 
   const boundaryRef = useRef(boundary);
   boundaryRef.current = boundary;
@@ -64,7 +68,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   const onChangeRef = useRef(onChangeBoundary);
   onChangeRef.current = onChangeBoundary;
 
-  // Initialize Leaflet map once with automatic OSM fallback & ResizeObserver
+  // Initialize Leaflet map once with automatic tile-provider fallback & ResizeObserver
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
@@ -78,50 +82,112 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       minZoom: 3,
     });
 
-    const cartoLayer = L.tileLayer(
-      'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    type TileMode = 'osm' | 'osm-de' | 'esri' | 'offline';
+    // CARTO's basemaps now require an API key and return watermarked tiles
+    // ("API KEY REQUIRED") instead of failing, so they cannot be used as a
+    // silent fallback anymore. OpenStreetMap tiles are keyless; we darken them
+    // with CSS to match the app theme. Mirror + satellite are extra fallbacks.
+    const tileProviders: Array<{
+      mode: TileMode;
+      url: string;
+      options: L.TileLayerOptions;
+      darkClass?: boolean;
+    }> = [
       {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 20,
+        mode: 'osm',
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        options: {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 19,
+        },
+        darkClass: true,
+      },
+      {
+        mode: 'osm-de',
+        url: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+        options: {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 19,
+        },
+        darkClass: true,
+      },
+      {
+        mode: 'esri',
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        options: {
+          attribution:
+            'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+          maxZoom: 19,
+        },
+      },
+    ];
+
+    let activeLayer: L.TileLayer | null = null;
+    let watchdog: number | null = null;
+
+    const clearWatchdog = () => {
+      if (watchdog !== null) {
+        window.clearTimeout(watchdog);
+        watchdog = null;
       }
-    );
+    };
 
-    let cartoErrors = 0;
-    let switchedToOsm = false;
-    let osmErrors = 0;
-
-    cartoLayer.on('tileerror', () => {
-      cartoErrors += 1;
-      if (!switchedToOsm && cartoErrors >= 3) {
-        switchedToOsm = true;
-        map.removeLayer(cartoLayer);
-        const tilePane = map.getPane('tilePane');
-        if (tilePane) tilePane.classList.add('map-tiles-osm-dark');
-        setTileMode('osm');
-
-        const osmLayer = L.tileLayer(
-          'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-          {
-            attribution: '&copy; OpenStreetMap',
-            maxZoom: 19,
-          }
-        );
-        osmLayer.on('tileerror', () => {
-          osmErrors += 1;
-          if (osmErrors >= 4) {
-            setTileMode('offline');
-          }
-        });
-        osmLayer.addTo(map);
+    const applyProvider = (index: number) => {
+      clearWatchdog();
+      const pane = map.getPane('tilePane');
+      if (activeLayer) {
+        map.removeLayer(activeLayer);
+        activeLayer = null;
       }
-    });
+      if (pane) pane.classList.remove('map-tiles-osm-dark');
 
-    cartoLayer.addTo(map);
+      if (index >= tileProviders.length) {
+        setTileMode('offline');
+        return;
+      }
+
+      const provider = tileProviders[index];
+      setTileMode(provider.mode);
+      if (provider.darkClass && pane) pane.classList.add('map-tiles-osm-dark');
+
+      let loaded = 0;
+      let errors = 0;
+      const layer = L.tileLayer(provider.url, provider.options);
+      layer.on('tileload', () => {
+        if (layer !== activeLayer) return;
+        loaded += 1;
+        if (loaded === 1) clearWatchdog();
+      });
+      layer.on('tileerror', () => {
+        if (layer !== activeLayer) return;
+        errors += 1;
+        if (errors >= 3 || (loaded === 0 && errors >= 1)) {
+          applyProvider(index + 1);
+        }
+      });
+      layer.addTo(map);
+      activeLayer = layer;
+
+      // Watchdog: slow/hanging tile requests never fire tileerror, so switch to
+      // the next provider if nothing has loaded after a short wait.
+      watchdog = window.setTimeout(() => {
+        if (layer === activeLayer && loaded === 0) {
+          applyProvider(index + 1);
+        }
+      }, 6500);
+    };
+
+    applyProviderRef.current = applyProvider;
+    applyProvider(0);
 
     boundaryLayerRef.current = L.layerGroup().addTo(map);
     pingLayerRef.current = L.layerGroup().addTo(map);
     selfLayerRef.current = L.layerGroup().addTo(map);
+
+    // Manual panning disables auto-follow until the user taps the locate button.
+    map.on('dragstart', () => {
+      followSelfRef.current = false;
+    });
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       if (!editableRef.current || !onChangeRef.current) return;
@@ -156,6 +222,8 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     resizeObserver?.observe(el);
 
     return () => {
+      clearWatchdog();
+      applyProviderRef.current = null;
       resizeTimers.forEach((id) => window.clearTimeout(id));
       resizeObserver?.disconnect();
       map.remove();
@@ -164,6 +232,9 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       pingLayerRef.current = null;
       selfLayerRef.current = null;
       hasCenteredOnceRef.current = false;
+      hadOwnLocationRef.current = false;
+      followSelfRef.current = true;
+      lastFollowedRef.current = null;
     };
   }, []);
 
@@ -180,6 +251,8 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     const map = mapRef.current;
     if (!map || !focusTarget) return;
     hasCenteredOnceRef.current = true;
+    followSelfRef.current = true;
+    lastFollowedRef.current = { lat: focusTarget.lat, lng: focusTarget.lng };
     map.invalidateSize({ animate: false });
     map.flyTo([focusTarget.lat, focusTarget.lng], focusTarget.zoom ?? 18, {
       duration: 0.6,
@@ -269,12 +342,41 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     }
   }, [boundary, editable]);
 
-  // Render own live GPS dot + accuracy ring (only player's own device reading)
+  // Render own live GPS dot + accuracy ring and keep the camera on it
   useEffect(() => {
     const layer = selfLayerRef.current;
+    const map = mapRef.current;
     if (!layer) return;
     layer.clearLayers();
-    if (!ownLocation) return;
+    if (!ownLocation) {
+      hadOwnLocationRef.current = false;
+      return;
+    }
+
+    const isFirstFix = !hadOwnLocationRef.current;
+    hadOwnLocationRef.current = true;
+
+    if (map && ownLocation.source !== 'manual') {
+      if (isFirstFix) {
+        followSelfRef.current = true;
+        lastFollowedRef.current = { lat: ownLocation.lat, lng: ownLocation.lng };
+        map.setView(
+          [ownLocation.lat, ownLocation.lng],
+          Math.max(map.getZoom(), 17),
+          { animate: false }
+        );
+      } else if (followSelfRef.current) {
+        const last = lastFollowedRef.current;
+        if (
+          !last ||
+          Math.abs(last.lat - ownLocation.lat) > 8e-6 ||
+          Math.abs(last.lng - ownLocation.lng) > 8e-6
+        ) {
+          lastFollowedRef.current = { lat: ownLocation.lat, lng: ownLocation.lng };
+          map.panTo([ownLocation.lat, ownLocation.lng], { animate: true, duration: 0.4 });
+        }
+      }
+    }
 
     L.circle([ownLocation.lat, ownLocation.lng], {
       radius: Math.max(5, Math.min(100, ownLocation.accuracy)),
@@ -380,6 +482,8 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     const map = mapRef.current;
     if (!map) return;
     if (ownLocation) {
+      followSelfRef.current = true;
+      lastFollowedRef.current = { lat: ownLocation.lat, lng: ownLocation.lng };
       map.invalidateSize({ animate: false });
       map.flyTo([ownLocation.lat, ownLocation.lng], 18, { duration: 0.5 });
     } else if (onRequestGps) {
@@ -416,6 +520,20 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
             Zone: {boundary.center.lat.toFixed(4)}, {boundary.center.lng.toFixed(4)}
           </span>
         )}
+        {tileMode === 'offline' && (
+          <div className="pointer-events-auto absolute top-3 left-1/2 z-[401] flex -translate-x-1/2 items-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#0B0E11]/92 px-3 py-1.5 text-[11px] text-[#FDE68A] backdrop-blur-md">
+            <span>Map tiles didn't load</span>
+            <button
+              type="button"
+              onClick={() => applyProviderRef.current?.(0)}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#F59E0B]/15 px-2 py-1 font-medium text-[#FDE68A] hover:bg-[#F59E0B]/25"
+            >
+              <RotateCw className="h-3 w-3" />
+              Retry map
+            </button>
+          </div>
+        )}
+
         {tileMode === 'offline' && (
           <span className="ml-2 text-[#F59E0B]">· Grid view</span>
         )}

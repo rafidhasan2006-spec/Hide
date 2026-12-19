@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
+import { get as blobGet, put as blobPut } from '@vercel/blob';
 import {
   DEFAULT_BOUNDARY,
   DEFAULT_SETTINGS,
@@ -87,9 +88,12 @@ interface GameRoom {
   results: RoomResults | null;
   locationDataPurged: boolean;
   cleanupTimer: NodeJS.Timeout | null;
+  // Set when a room was restored from durable storage on this instance
+  hydratedAt: number | null;
 }
 
 const PORT = Number(process.env.PORT || 3000);
+const IS_VERCEL = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_NOTIFICATIONS = 60;
 const MAX_PLAUSIBLE_SPEED_MPS = 18; // ~65 km/h ground foot limit
@@ -98,9 +102,38 @@ const ENDED_ROOM_TTL_MS = 45 * 60 * 1000; // 45 min after end
 
 const rooms = new Map<string, GameRoom>();
 const socketMeta = new WeakMap<WebSocket, { roomCode: string; playerId: string }>();
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const messageQueues = new WeakMap<WebSocket, Promise<void>>();
+const DATA_DIR = IS_VERCEL
+  ? path.join(os.tmpdir(), 'sector-zero-data')
+  : path.resolve(process.cwd(), 'data');
 const ROOMS_FILE = path.join(DATA_DIR, 'rooms.json');
 let persistTimer: NodeJS.Timeout | null = null;
+
+// ---------------------------------------------------------------------------
+// Durable state storage
+// ---------------------------------------------------------------------------
+// Vercel Functions are stateless: instances are recycled and a WebSocket
+// connection is closed after the function's max duration (300s on Hobby).
+// Room state therefore has to live outside the instance memory.
+// Priority: Upstash/Redis REST (if configured) -> Vercel Blob -> local file.
+const REDIS_URL =
+  process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
+const REDIS_TOKEN =
+  process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
+const HAS_BLOB_STORE = Boolean(
+  process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID
+);
+type StorageKind = 'redis' | 'blob' | 'file';
+const STORAGE_KIND: StorageKind =
+  REDIS_URL && REDIS_TOKEN ? 'redis' : HAS_BLOB_STORE ? 'blob' : 'file';
+const REDIS_SNAPSHOT_KEY = 'sector-zero:rooms:v1';
+const BLOB_SNAPSHOT_PATH = 'sector-zero/rooms.json';
+const INSTANCE_ID = crypto.randomBytes(3).toString('hex');
+let lastSavedSignature = '';
+let saveInFlight = false;
+let saveDirty = false;
+let hydrateInFlight: Promise<void> | null = null;
+let lastHydrateAt = 0;
 
 interface PersistedPlayer {
   id: string;
@@ -135,48 +168,60 @@ interface PersistedRoom {
   locationDataPurged: boolean;
 }
 
-function writeRoomsSnapshot(): void {
+function buildRoomsPayload(): PersistedRoom[] {
+  const now = Date.now();
+  const payload: PersistedRoom[] = [];
+  for (const room of rooms.values()) {
+    // Skip stale ended rooms and omit all temporary GPS coordinates
+    if (room.phase === 'ENDED' && room.endedAt && now - room.endedAt > ENDED_ROOM_TTL_MS) {
+      continue;
+    }
+    payload.push({
+      code: room.code,
+      phase: room.phase,
+      createdAt: room.createdAt,
+      startedAt: room.startedAt,
+      endedAt: room.endedAt,
+      hostId: room.hostId,
+      impostorId: room.impostorId,
+      boundary: room.boundary,
+      settings: room.settings,
+      players: Array.from(room.players.values()).map((p) => ({
+        id: p.id,
+        sessionToken: p.sessionToken,
+        name: p.name,
+        isHost: p.isHost,
+        status: p.status,
+        role: p.role,
+        gpsReady: p.gpsReady,
+        lastAccuracyMeters: room.phase === 'ENDED' ? null : p.lastAccuracyMeters,
+        batteryLevel: p.batteryLevel,
+        lowBattery: p.lowBattery,
+        rejoinRequested: p.rejoinRequested,
+        capturedAt: p.capturedAt,
+        leftAt: p.leftAt,
+        outAt: p.outAt,
+      })),
+      notifications: room.notifications.slice(0, MAX_NOTIFICATIONS),
+      results: room.results,
+      locationDataPurged: room.locationDataPurged,
+    });
+  }
+  return payload;
+}
+
+// Volatile GPS accuracy jitter changes on nearly every lobby reading and is not
+// worth a remote storage write, so it is excluded from the change signature.
+function snapshotSignature(payload: PersistedRoom[]): string {
+  return JSON.stringify(payload, (key, value) =>
+    key === 'lastAccuracyMeters' ? undefined : value
+  );
+}
+
+async function writeFileSnapshot(payload: PersistedRoom[]): Promise<void> {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    const now = Date.now();
-    const payload: PersistedRoom[] = [];
-    for (const room of rooms.values()) {
-      // Skip stale ended rooms and omit all temporary GPS coordinates
-      if (room.phase === 'ENDED' && room.endedAt && now - room.endedAt > ENDED_ROOM_TTL_MS) {
-        continue;
-      }
-      payload.push({
-        code: room.code,
-        phase: room.phase,
-        createdAt: room.createdAt,
-        startedAt: room.startedAt,
-        endedAt: room.endedAt,
-        hostId: room.hostId,
-        impostorId: room.impostorId,
-        boundary: room.boundary,
-        settings: room.settings,
-        players: Array.from(room.players.values()).map((p) => ({
-          id: p.id,
-          sessionToken: p.sessionToken,
-          name: p.name,
-          isHost: p.isHost,
-          status: p.status,
-          role: p.role,
-          gpsReady: p.gpsReady,
-          lastAccuracyMeters: room.phase === 'ENDED' ? null : p.lastAccuracyMeters,
-          batteryLevel: p.batteryLevel,
-          lowBattery: p.lowBattery,
-          rejoinRequested: p.rejoinRequested,
-          capturedAt: p.capturedAt,
-          leftAt: p.leftAt,
-          outAt: p.outAt,
-        })),
-        notifications: room.notifications.slice(0, MAX_NOTIFICATIONS),
-        results: room.results,
-        locationDataPurged: room.locationDataPurged,
-      });
     }
     const tmpPath = `${ROOMS_FILE}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
@@ -186,97 +231,234 @@ function writeRoomsSnapshot(): void {
   }
 }
 
+async function writeRedisSnapshot(json: string): Promise<void> {
+  const res = await fetch(
+    `${REDIS_URL.replace(/\/$/, '')}/set/${encodeURIComponent(REDIS_SNAPSHOT_KEY)}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${REDIS_TOKEN}`,
+        'Content-Type': 'text/plain',
+      },
+      body: json,
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`Redis SET failed with status ${res.status}`);
+  }
+}
+
+async function writeBlobSnapshot(json: string): Promise<void> {
+  await blobPut(BLOB_SNAPSHOT_PATH, json, {
+    access: 'private',
+    addRandomSuffix: false,
+    allowOverwrite: true,
+    contentType: 'application/json',
+    cacheControlMaxAge: 60,
+  });
+}
+
+async function writeRoomsSnapshot(): Promise<void> {
+  if (saveInFlight) {
+    saveDirty = true;
+    return;
+  }
+  saveInFlight = true;
+  try {
+    do {
+      saveDirty = false;
+      const payload = buildRoomsPayload();
+      const signature = snapshotSignature(payload);
+      if (signature === lastSavedSignature) continue;
+      lastSavedSignature = signature;
+      const json = JSON.stringify(payload);
+      try {
+        if (STORAGE_KIND === 'redis') {
+          await writeRedisSnapshot(json);
+        } else if (STORAGE_KIND === 'blob') {
+          await writeBlobSnapshot(json);
+        } else {
+          await writeFileSnapshot(payload);
+        }
+      } catch (err) {
+        // Allow a later broadcast to retry this change
+        lastSavedSignature = '';
+        console.warn('Could not persist rooms snapshot:', err);
+      }
+    } while (saveDirty);
+  } finally {
+    saveInFlight = false;
+  }
+}
+
 function schedulePersistRooms(immediate = false): void {
   if (persistTimer) {
     clearTimeout(persistTimer);
     persistTimer = null;
   }
   if (immediate) {
-    writeRoomsSnapshot();
+    void writeRoomsSnapshot();
     return;
   }
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    writeRoomsSnapshot();
-  }, 250);
+    void writeRoomsSnapshot();
+  }, STORAGE_KIND === 'file' ? 250 : 800);
 }
 
-function loadPersistedRooms(): void {
+async function readRawSnapshot(): Promise<string | null> {
+  if (STORAGE_KIND === 'redis') {
+    const res = await fetch(
+      `${REDIS_URL.replace(/\/$/, '')}/get/${encodeURIComponent(REDIS_SNAPSHOT_KEY)}`,
+      {
+        headers: { Authorization: `Bearer ${REDIS_TOKEN}` },
+      }
+    );
+    if (!res.ok) {
+      throw new Error(`Redis GET failed with status ${res.status}`);
+    }
+    const data = (await res.json()) as { result?: unknown };
+    return typeof data.result === 'string' ? data.result : null;
+  }
+  if (STORAGE_KIND === 'blob') {
+    const result = await blobGet(BLOB_SNAPSHOT_PATH, {
+      access: 'private',
+      useCache: false,
+    });
+    if (!result || result.statusCode !== 200 || !result.stream) return null;
+    return await new Response(result.stream).text();
+  }
+  if (!fs.existsSync(ROOMS_FILE)) return null;
+  return fs.readFileSync(ROOMS_FILE, 'utf8');
+}
+
+function restoreRoomsFromSnapshot(parsed: PersistedRoom[]): number {
+  let restored = 0;
+  const now = Date.now();
+  for (const r of parsed) {
+    if (!r || typeof r.code !== 'string' || !Array.isArray(r.players)) continue;
+    if (r.phase === 'ENDED' && r.endedAt && now - r.endedAt > ENDED_ROOM_TTL_MS) continue;
+    const code = extractRoomCode(r.code);
+    if (code.length !== 6) continue;
+    // Never overwrite a room that is already live on this instance
+    if (rooms.has(code)) continue;
+
+    const players = new Map<string, ServerPlayer>();
+    for (const p of r.players) {
+      players.set(p.id, {
+        id: p.id,
+        sessionToken: p.sessionToken,
+        name: sanitizeName(p.name),
+        isHost: Boolean(p.isHost),
+        connection: 'OFFLINE',
+        status: p.status,
+        role: p.role ?? null,
+        gpsReady: Boolean(p.gpsReady),
+        lastAccuracyMeters: r.phase === 'ENDED' ? null : p.lastAccuracyMeters ?? null,
+        batteryLevel: p.batteryLevel ?? null,
+        lowBattery: Boolean(p.lowBattery),
+        rejoinRequested: Boolean(p.rejoinRequested),
+        ws: null,
+        disconnectedAt: now,
+        disconnectTimer: null,
+        lastLocation: null,
+        spoofWarning: false,
+        spoofFlagReason: null,
+        consecutiveIdenticalFixes: 0,
+        outOfBoundsSince: null,
+        outOfBoundsTimer: null,
+        capturedAt: p.capturedAt,
+        leftAt: p.leftAt,
+        outAt: p.outAt,
+      });
+    }
+
+    const room: GameRoom = {
+      code,
+      phase: r.phase,
+      createdAt: r.createdAt || now,
+      startedAt: r.startedAt ?? null,
+      endedAt: r.endedAt ?? null,
+      hostId: r.hostId,
+      impostorId: r.impostorId ?? null,
+      boundary: sanitizeBoundary(r.boundary, DEFAULT_BOUNDARY),
+      settings: sanitizeSettings(DEFAULT_SETTINGS, r.settings),
+      players,
+      notifications: Array.isArray(r.notifications) ? r.notifications.slice(0, MAX_NOTIFICATIONS) : [],
+      captureStreaks: new Map(),
+      impostorPingSnapshot: { lastUpdatedAt: null, markers: [] },
+      normalPingSnapshot: { lastUpdatedAt: null, markers: [] },
+      impostorPingTimer: null,
+      normalPingTimer: null,
+      results: r.results ?? null,
+      locationDataPurged: Boolean(r.locationDataPurged),
+      cleanupTimer: null,
+      hydratedAt: now,
+    };
+    rooms.set(code, room);
+    restored += 1;
+
+    if (room.phase === 'ENDED') {
+      const remaining = Math.max(60_000, ENDED_ROOM_TTL_MS - (now - (room.endedAt ?? now)));
+      room.cleanupTimer = setTimeout(() => {
+        rooms.delete(room.code);
+        schedulePersistRooms();
+      }, remaining);
+      continue;
+    }
+
+    // Re-arm timers that only exist in instance memory. Connected clients are
+    // expected to reconnect within seconds; the normal disconnect grace period
+    // protects them from being dropped during the handover.
+    if (room.phase === 'ACTIVE') {
+      startPingSchedulers(room);
+    }
+    for (const player of room.players.values()) {
+      if (player.status === 'ACTIVE' || player.status === 'CAPTURED') {
+        armPlayerDisconnectTimer(room, player);
+      }
+    }
+  }
+  return restored;
+}
+
+async function loadPersistedRooms(): Promise<void> {
   try {
-    if (!fs.existsSync(ROOMS_FILE)) return;
-    const raw = fs.readFileSync(ROOMS_FILE, 'utf8');
+    const raw = await readRawSnapshot();
+    if (!raw) return;
     const parsed = JSON.parse(raw) as PersistedRoom[];
     if (!Array.isArray(parsed)) return;
-    const now = Date.now();
-    for (const r of parsed) {
-      if (!r || typeof r.code !== 'string' || !Array.isArray(r.players)) continue;
-      if (r.phase === 'ENDED' && r.endedAt && now - r.endedAt > ENDED_ROOM_TTL_MS) continue;
-      const code = extractRoomCode(r.code);
-      if (code.length !== 6) continue;
-
-      const players = new Map<string, ServerPlayer>();
-      for (const p of r.players) {
-        players.set(p.id, {
-          id: p.id,
-          sessionToken: p.sessionToken,
-          name: sanitizeName(p.name),
-          isHost: Boolean(p.isHost),
-          connection: 'OFFLINE',
-          status: p.status,
-          role: p.role ?? null,
-          gpsReady: Boolean(p.gpsReady),
-          lastAccuracyMeters: r.phase === 'ENDED' ? null : p.lastAccuracyMeters ?? null,
-          batteryLevel: p.batteryLevel ?? null,
-          lowBattery: Boolean(p.lowBattery),
-          rejoinRequested: Boolean(p.rejoinRequested),
-          ws: null,
-          disconnectedAt: now,
-          disconnectTimer: null,
-          lastLocation: null,
-          spoofWarning: false,
-          spoofFlagReason: null,
-          consecutiveIdenticalFixes: 0,
-          outOfBoundsSince: null,
-          outOfBoundsTimer: null,
-          capturedAt: p.capturedAt,
-          leftAt: p.leftAt,
-          outAt: p.outAt,
-        });
-      }
-
-      const room: GameRoom = {
-        code,
-        phase: r.phase,
-        createdAt: r.createdAt || now,
-        startedAt: r.startedAt ?? null,
-        endedAt: r.endedAt ?? null,
-        hostId: r.hostId,
-        impostorId: r.impostorId ?? null,
-        boundary: sanitizeBoundary(r.boundary, DEFAULT_BOUNDARY),
-        settings: sanitizeSettings(DEFAULT_SETTINGS, r.settings),
-        players,
-        notifications: Array.isArray(r.notifications) ? r.notifications.slice(0, MAX_NOTIFICATIONS) : [],
-        captureStreaks: new Map(),
-        impostorPingSnapshot: { lastUpdatedAt: null, markers: [] },
-        normalPingSnapshot: { lastUpdatedAt: null, markers: [] },
-        impostorPingTimer: null,
-        normalPingTimer: null,
-        results: r.results ?? null,
-        locationDataPurged: Boolean(r.locationDataPurged),
-        cleanupTimer: null,
-      };
-      if (room.phase === 'ENDED') {
-        const remaining = Math.max(60_000, ENDED_ROOM_TTL_MS - (now - (room.endedAt ?? now)));
-        room.cleanupTimer = setTimeout(() => {
-          rooms.delete(room.code);
-          schedulePersistRooms();
-        }, remaining);
-      }
-      rooms.set(code, room);
-    }
+    restoreRoomsFromSnapshot(parsed);
+    lastSavedSignature = snapshotSignature(parsed);
   } catch (err) {
     console.warn('Could not load persisted rooms:', err);
   }
+}
+
+// Fetch the latest snapshot from durable storage when a room is missing on this
+// instance (e.g. a reconnect landed on a freshly started instance).
+async function refreshRoomsFromStore(): Promise<void> {
+  if (hydrateInFlight) {
+    await hydrateInFlight;
+    return;
+  }
+  if (Date.now() - lastHydrateAt < 1000) return;
+  hydrateInFlight = (async () => {
+    try {
+      const raw = await readRawSnapshot();
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as PersistedRoom[];
+      if (Array.isArray(parsed)) {
+        restoreRoomsFromSnapshot(parsed);
+      }
+    } catch (err) {
+      console.warn('Could not refresh rooms from storage:', err);
+    } finally {
+      lastHydrateAt = Date.now();
+      hydrateInFlight = null;
+    }
+  })();
+  await hydrateInFlight;
 }
 
 function generateRoomCode(): string {
@@ -741,18 +923,54 @@ function refreshNormalPingSnapshot(room: GameRoom): void {
   }
 }
 
+// Timers on serverless platforms can be paused while an instance is frozen
+// (e.g. between WebSocket connections). Re-check the absolute schedule whenever
+// a room message arrives so scheduled pings never get skipped or drift.
+function processDuePings(room: GameRoom): void {
+  if (room.phase !== 'ACTIVE' || room.startedAt === null) return;
+  const now = Date.now();
+  const impostorIntervalMs = Math.max(5, room.settings.impostorPingIntervalSeconds) * 1000;
+  const normalIntervalMs = Math.max(5, room.settings.normalPingIntervalSeconds) * 1000;
+
+  // Freshly hydrated rooms have no GPS readings yet (coordinates are never
+  // persisted). Wait briefly for connected players to report their first fix
+  // so the first post-hydration ping isn't missing markers.
+  if (room.hydratedAt !== null && now - room.hydratedAt < 6000) {
+    let waiting = false;
+    for (const p of room.players.values()) {
+      if (p.ws !== null && p.status === 'ACTIVE' && !p.lastLocation) {
+        waiting = true;
+        break;
+      }
+    }
+    if (waiting) return;
+  }
+
+  const impostorDueAt =
+    (room.impostorPingSnapshot.lastUpdatedAt ?? room.startedAt) + impostorIntervalMs;
+  if (now >= impostorDueAt) {
+    refreshImpostorPingSnapshot(room);
+  }
+
+  const normalDueAt =
+    (room.normalPingSnapshot.lastUpdatedAt ?? room.startedAt) + normalIntervalMs;
+  if (now >= normalDueAt) {
+    refreshNormalPingSnapshot(room);
+  }
+}
+
 function startPingSchedulers(room: GameRoom): void {
   stopRoomTimers(room);
-  const impostorMs = room.settings.impostorPingIntervalSeconds * 1000;
-  const normalMs = room.settings.normalPingIntervalSeconds * 1000;
+  const impostorMs = Math.max(5, room.settings.impostorPingIntervalSeconds) * 1000;
+  const normalMs = Math.max(5, room.settings.normalPingIntervalSeconds) * 1000;
 
   // Strictly enforce scheduled intervals — no live visibility outside these ticks
   room.impostorPingTimer = setInterval(() => {
-    refreshImpostorPingSnapshot(room);
+    processDuePings(room);
   }, impostorMs);
 
   room.normalPingTimer = setInterval(() => {
-    refreshNormalPingSnapshot(room);
+    processDuePings(room);
   }, normalMs);
 }
 
@@ -776,15 +994,23 @@ function evaluateAntiSpoofing(
     return 'Location timestamp drift exceeds safe bounds.';
   }
   if (player.lastLocation) {
+    const prevAccuracy = Number.isFinite(player.lastLocation.accuracy)
+      ? player.lastLocation.accuracy
+      : 0;
+    // Coarse network/IP fixes can be far off. Comparing them against a precise
+    // GPS fix would look like a huge jump and trigger false spoof flags, so
+    // movement plausibility is only enforced between two reliable fixes.
+    const bothReliable =
+      prevAccuracy > 0 && prevAccuracy <= 100 && incoming.accuracy <= 100;
     const dtSec = (incoming.timestamp - player.lastLocation.timestamp) / 1000;
     const dist = haversineMeters(player.lastLocation, incoming);
-    if (dtSec > 0.25) {
+    if (bothReliable && dtSec > 0.25) {
       const calculatedSpeed = dist / dtSec;
       if (calculatedSpeed > MAX_PLAUSIBLE_SPEED_MPS && dist > 30) {
         return `Unrealistic movement jump detected (${Math.round(calculatedSpeed)} m/s).`;
       }
     }
-    if (dist === 0 && speedHint && speedHint > 2) {
+    if (bothReliable && dist === 0 && speedHint && speedHint > 2) {
       player.consecutiveIdenticalFixes += 1;
       if (player.consecutiveIdenticalFixes >= 4) {
         return 'Frozen coordinates while reporting movement speed.';
@@ -930,6 +1156,30 @@ function evaluateCaptures(room: GameRoom): void {
   }
 }
 
+function armPlayerDisconnectTimer(room: GameRoom, player: ServerPlayer): void {
+  if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
+  player.disconnectTimer = setTimeout(() => {
+    if (player.ws !== null) return;
+    player.connection = 'OFFLINE';
+    player.disconnectTimer = null;
+
+    if (room.phase === 'ACTIVE' && player.status === 'ACTIVE') {
+      player.status = 'DISCONNECTED_OUT';
+      player.lastLocation = null;
+      addNotification(
+        room,
+        'DISCONNECT',
+        `Player ${player.name} disconnected permanently.`,
+        player.name
+      );
+      broadcastState(room);
+      checkWinConditions(room);
+    } else {
+      broadcastState(room);
+    }
+  }, room.settings.disconnectGraceSeconds * 1000);
+}
+
 function handleDisconnect(ws: WebSocket): void {
   const meta = socketMeta.get(ws);
   if (!meta) return;
@@ -956,30 +1206,10 @@ function handleDisconnect(ws: WebSocket): void {
   );
   broadcastState(room);
 
-  if (player.disconnectTimer) clearTimeout(player.disconnectTimer);
-  player.disconnectTimer = setTimeout(() => {
-    if (player.ws !== null) return;
-    player.connection = 'OFFLINE';
-    player.disconnectTimer = null;
-
-    if (room.phase === 'ACTIVE' && player.status === 'ACTIVE') {
-      player.status = 'DISCONNECTED_OUT';
-      player.lastLocation = null;
-      addNotification(
-        room,
-        'DISCONNECT',
-        `Player ${player.name} disconnected permanently.`,
-        player.name
-      );
-      broadcastState(room);
-      checkWinConditions(room);
-    } else {
-      broadcastState(room);
-    }
-  }, room.settings.disconnectGraceSeconds * 1000);
+  armPlayerDisconnectTimer(room, player);
 }
 
-function handleMessage(ws: WebSocket, rawData: string): void {
+async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
   let msg: ClientMessage;
   try {
     msg = JSON.parse(rawData) as ClientMessage;
@@ -991,6 +1221,17 @@ function handleMessage(ws: WebSocket, rawData: string): void {
   if (msg.type === 'ping') {
     send(ws, { type: 'pong', serverTime: Date.now() });
     return;
+  }
+
+  // A reconnect/join may land on a fresh instance. Pull the latest snapshot
+  // from durable storage before deciding that a room does not exist.
+  if (
+    (msg.type === 'room:join' ||
+      msg.type === 'room:reconnect' ||
+      msg.type === 'room:rejoin_request') &&
+    !rooms.get(extractRoomCode(msg.roomCode))
+  ) {
+    await refreshRoomsFromStore();
   }
 
   if (msg.type === 'room:create') {
@@ -1045,6 +1286,7 @@ function handleMessage(ws: WebSocket, rawData: string): void {
       results: null,
       locationDataPurged: false,
       cleanupTimer: null,
+      hydratedAt: null,
     };
 
     rooms.set(code, room);
@@ -1193,6 +1435,7 @@ function handleMessage(ws: WebSocket, rawData: string): void {
     existing.connection = 'CONNECTED';
     existing.disconnectedAt = null;
     socketMeta.set(ws, { roomCode: code, playerId: existing.id });
+    processDuePings(room);
 
     send(ws, {
       type: 'session:joined',
@@ -1339,19 +1582,29 @@ function handleMessage(ws: WebSocket, rawData: string): void {
     }
 
     case 'player:gps_ready': {
-      player.gpsReady = Boolean(msg.ready);
-      player.lastAccuracyMeters =
+      const nextReady = Boolean(msg.ready);
+      const nextAccuracy =
         typeof msg.accuracy === 'number' && Number.isFinite(msg.accuracy)
           ? Math.round(msg.accuracy)
           : null;
+      if (player.gpsReady === nextReady && player.lastAccuracyMeters === nextAccuracy) {
+        return;
+      }
+      player.gpsReady = nextReady;
+      player.lastAccuracyMeters = nextAccuracy;
       broadcastState(room);
       return;
     }
 
     case 'player:battery': {
       if (typeof msg.level === 'number' && Number.isFinite(msg.level)) {
-        player.batteryLevel = Math.max(0, Math.min(100, Math.round(msg.level)));
-        player.lowBattery = Boolean(msg.low) || player.batteryLevel <= 20;
+        const nextLevel = Math.max(0, Math.min(100, Math.round(msg.level)));
+        const nextLow = Boolean(msg.low) || nextLevel <= 20;
+        if (player.batteryLevel === nextLevel && player.lowBattery === nextLow) {
+          return;
+        }
+        player.batteryLevel = nextLevel;
+        player.lowBattery = nextLow;
         broadcastState(room);
       }
       return;
@@ -1391,6 +1644,7 @@ function handleMessage(ws: WebSocket, rawData: string): void {
       player.lastLocation = incoming;
       evaluateBoundary(room, player, incoming);
       evaluateCaptures(room);
+      processDuePings(room);
 
       // Keep Player Status screen's GPS accuracy indicator fresh without broadcasting coordinates
       const nowMs = Date.now();
@@ -1480,8 +1734,8 @@ function isPrivateOrLocalHostname(hostname: string): boolean {
   return false;
 }
 
-async function startServer() {
-  loadPersistedRooms();
+async function createAppServer(): Promise<http.Server> {
+  await loadPersistedRooms();
 
   const app = express();
   app.set('trust proxy', true);
@@ -1491,15 +1745,20 @@ async function startServer() {
     res.json({
       status: 'ok',
       activeRooms: rooms.size,
+      storage: STORAGE_KIND,
+      instanceId: INSTANCE_ID,
       timestamp: Date.now(),
     });
   });
 
-  app.get('/api/rooms/:code', (req, res) => {
+  app.get('/api/rooms/:code', async (req, res) => {
     const code = extractRoomCode(req.params.code);
     if (code.length !== 6) {
       res.status(400).json({ exists: false, code: 'INVALID_CODE', message: 'Room code must be 6 characters.' });
       return;
+    }
+    if (!rooms.get(code)) {
+      await refreshRoomsFromStore();
     }
     const room = rooms.get(code);
     if (!room) {
@@ -1546,11 +1805,20 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  // On Vercel the request may arrive with its original path (/ws) or the
+  // rewritten destination path, so accept any upgrade routed to this function.
+  const wss = new WebSocketServer(IS_VERCEL ? { server } : { server, path: '/ws' });
 
   wss.on('connection', (ws) => {
     ws.on('message', (data) => {
-      handleMessage(ws, data.toString());
+      const raw = data.toString();
+      // Messages from one socket are handled sequentially so an async storage
+      // hydration can never reorder them.
+      const previous = messageQueues.get(ws) ?? Promise.resolve();
+      const next = previous
+        .then(() => handleMessage(ws, raw))
+        .catch((err) => console.warn('Message handling failed:', err));
+      messageQueues.set(ws, next);
     });
     ws.on('close', () => {
       handleDisconnect(ws);
@@ -1560,31 +1828,45 @@ async function startServer() {
     });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+  // On Vercel, static assets are served by the platform CDN and every
+  // /api/* and /ws request is rewritten to this function (see vercel.json).
+  if (!IS_VERCEL) {
+    if (process.env.NODE_ENV !== 'production') {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      app.use(express.static(distDir));
+      app.get('*', (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Sector Zero server running on http://localhost:${PORT}`);
-    const ips = getLocalIPv4Addresses();
-    if (ips.length > 0) {
-      console.log(`Local Wi-Fi join URLs: ${ips.map((ip) => `http://${ip}:${PORT}`).join(', ')}`);
-    }
-  });
+  return server;
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+// Vercel exports the HTTP server directly from api/index.ts (see file there).
+// Locally (or on any long-running host) we listen ourselves.
+if (!IS_VERCEL) {
+  createAppServer()
+    .then((server) => {
+      server.listen(PORT, '0.0.0.0', () => {
+        console.log(`Sector Zero server running on http://localhost:${PORT}`);
+        const ips = getLocalIPv4Addresses();
+        if (ips.length > 0) {
+          console.log(`Local Wi-Fi join URLs: ${ips.map((ip) => `http://${ip}:${PORT}`).join(', ')}`);
+        }
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start server:', err);
+      process.exit(1);
+    });
+}
+
+export { createAppServer };

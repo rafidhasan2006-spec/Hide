@@ -167,25 +167,56 @@ export default function App() {
     }
   }, [roomState?.phase, gpsStatus, lastReading, send]);
 
+  const lastReadingRef = useRef(lastReading);
+  lastReadingRef.current = lastReading;
+  const activeStartedAtRef = useRef<number | null>(null);
+
   // Stream real device GPS coordinates to authoritative server during ACTIVE play only
   useEffect(() => {
-    if (!isActivelyPlaying || !lastReading || lastReading.source === 'manual') return;
-    // Skip stale pre-game fixes older than 20s
-    const now = Date.now();
-    if (now - lastReading.timestamp > 20_000) return;
-    // Throttle outbound updates to max once per 2s to preserve battery on Wi-Fi
-    if (now - lastLocationSentRef.current < 2000) return;
-    lastLocationSentRef.current = now;
-    setLastLocationSentAt(now);
-    send({
-      type: 'player:location',
-      lat: lastReading.lat,
-      lng: lastReading.lng,
-      accuracy: lastReading.accuracy,
-      speed: lastReading.speed,
-      timestamp: lastReading.timestamp,
-    });
-  }, [isActivelyPlaying, lastReading, send]);
+    if (!isActivelyPlaying) {
+      activeStartedAtRef.current = null;
+      return;
+    }
+    const startedAt = activeStartedAtRef.current ?? Date.now();
+    activeStartedAtRef.current = startedAt;
+
+    const sendLatest = () => {
+      const reading = lastReadingRef.current;
+      if (!reading || reading.source === 'manual') return;
+      const now = Date.now();
+      // Ignore leftover fixes captured long before the round started, but keep
+      // resending the latest live fix every tick even if the OS stops emitting
+      // new callbacks while stationary.
+      const eligible =
+        reading.timestamp >= startedAt - 1500 || now - reading.timestamp < 15000;
+      if (!eligible) return;
+      // Throttle outbound updates to max once per 2s to preserve battery on Wi-Fi
+      if (now - lastLocationSentRef.current < 1900) return;
+      lastLocationSentRef.current = now;
+      setLastLocationSentAt(now);
+      send({
+        type: 'player:location',
+        lat: reading.lat,
+        lng: reading.lng,
+        accuracy: reading.accuracy,
+        speed: reading.speed,
+        // Send-time timestamp: the server measures speed against the previous
+        // report, and this keeps stationary cached fixes from looking stale.
+        timestamp: now,
+      });
+    };
+
+    sendLatest();
+    const id = window.setInterval(sendLatest, 2000);
+    return () => window.clearInterval(id);
+  }, [isActivelyPlaying, requestGpsFix, send]);
+
+  // After any reconnect (e.g. Vercel's 300s WebSocket limit) grab a fresh fix
+  // so the server instance can immediately place this player on the map.
+  useEffect(() => {
+    if (!isActivelyPlaying || socketStatus !== 'connected') return;
+    void requestGpsFix();
+  }, [isActivelyPlaying, socketStatus, requestGpsFix]);
 
   const handleSendLiveLocation = useCallback(async () => {
     const fix = await requestGpsFix();

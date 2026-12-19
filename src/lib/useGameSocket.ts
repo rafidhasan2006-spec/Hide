@@ -37,6 +37,8 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const reconnectAttemptsRef = useRef(0);
+  const reconnectRetriesRef = useRef(0);
+  const reconnectRetryTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef(false);
   const autoReconnectPendingRef = useRef(false);
   const pendingMsgRef = useRef<ClientMessage | null>(null);
@@ -121,6 +123,8 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
           setSession(nextSession);
           setRoomState(msg.state);
           setLastError(null);
+          reconnectRetriesRef.current = 0;
+          autoReconnectPendingRef.current = false;
           if (!msg.state.self.isOutOfBounds) setBoundaryWarning(null);
           break;
         }
@@ -154,23 +158,51 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
           setLastError(msg.message);
           optionsRef.current.onRejoinDenied?.(msg.message);
           break;
-        case 'error':
-          if (
-            msg.code === 'SESSION_EXPIRED' ||
-            (msg.code === 'ROOM_NOT_FOUND' && autoReconnectPendingRef.current)
-          ) {
-            saveSession(null);
-            setSession(null);
-            if (autoReconnectPendingRef.current && msg.code === 'ROOM_NOT_FOUND') {
-              autoReconnectPendingRef.current = false;
-              // Silently clear expired room from previous server session
+        case 'error': {
+          // During an automatic reconnect a room may temporarily appear missing
+          // (e.g. the request landed on a freshly started server instance).
+          // Retry the reconnect a few times before dropping the saved session.
+          if (msg.code === 'ROOM_NOT_FOUND' && autoReconnectPendingRef.current) {
+            if (reconnectRetriesRef.current < 4) {
+              reconnectRetriesRef.current += 1;
+              if (reconnectRetryTimerRef.current) {
+                window.clearTimeout(reconnectRetryTimerRef.current);
+              }
+              reconnectRetryTimerRef.current = window.setTimeout(() => {
+                reconnectRetryTimerRef.current = null;
+                const saved = loadSession();
+                const ws = wsRef.current;
+                if (saved && ws && ws.readyState === WebSocket.OPEN) {
+                  ws.send(
+                    JSON.stringify({
+                      type: 'room:reconnect',
+                      roomCode: saved.roomCode,
+                      sessionToken: saved.sessionToken,
+                    } satisfies ClientMessage)
+                  );
+                }
+              }, 1500);
               break;
             }
+            autoReconnectPendingRef.current = false;
+            reconnectRetriesRef.current = 0;
+            saveSession(null);
+            setSession(null);
+            setLastError('Your room session could not be restored. Please rejoin the room.');
+            break;
+          }
+          if (msg.code === 'SESSION_EXPIRED') {
+            autoReconnectPendingRef.current = false;
+            reconnectRetriesRef.current = 0;
+            saveSession(null);
+            setSession(null);
+            break;
           }
           autoReconnectPendingRef.current = false;
           setLastError(msg.message);
           optionsRef.current.onError?.(msg.message);
           break;
+        }
       }
     };
 
@@ -214,6 +246,7 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
       window.clearInterval(pingId);
       document.removeEventListener('visibilitychange', onVisibility);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      if (reconnectRetryTimerRef.current) window.clearTimeout(reconnectRetryTimerRef.current);
       wsRef.current?.close();
       wsRef.current = null;
     };

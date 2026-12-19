@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckSquare,
@@ -62,10 +62,41 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
   const [showManualEntry, setShowManualEntry] = useState(false);
   const [coordInput, setCoordInput] = useState('');
+  const autoGpsRequestedRef = useRef(false);
+  const autoCenteredRef = useRef(false);
+  const userAdjustedBoundaryRef = useRef(false);
 
   const focusOn = (lat: number, lng: number, zoom = 18) => {
     setFocusTarget({ lat, lng, zoom, key: Date.now() });
   };
+
+  // Ask for a live GPS fix automatically when the host opens this screen so the
+  // map starts at their real location instead of the placeholder default.
+  useEffect(() => {
+    if (autoGpsRequestedRef.current) return;
+    if (gpsReading || gpsStatus === 'denied' || gpsStatus === 'unavailable' || isLocating) return;
+    autoGpsRequestedRef.current = true;
+    void onRequestGps();
+  }, [gpsReading, gpsStatus, isLocating, onRequestGps]);
+
+  // Center the boundary + map on the first live fix unless the host already
+  // placed the boundary manually.
+  useEffect(() => {
+    if (!gpsReading || gpsReading.source === 'manual') return;
+    if (autoCenteredRef.current || userAdjustedBoundaryRef.current) return;
+    autoCenteredRef.current = true;
+    setBoundary((prev) =>
+      prev.shape === 'CIRCLE'
+        ? { ...prev, center: { lat: gpsReading.lat, lng: gpsReading.lng } }
+        : prev
+    );
+    setFocusTarget({ lat: gpsReading.lat, lng: gpsReading.lng, zoom: 17, key: Date.now() });
+    setLocationNotice(
+      `Map centered on your live location (${gpsReading.lat.toFixed(5)}, ${gpsReading.lng.toFixed(
+        5
+      )})`
+    );
+  }, [gpsReading]);
 
   // One-tap: grab device live GPS location and center the boundary map on it
   const handleAddLiveLocation = async () => {
@@ -74,6 +105,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
     const fix = await onRequestGps();
     if (!fix) return;
 
+    autoCenteredRef.current = true;
     if (boundary.shape === 'POLYGON') {
       setBoundary((prev) => ({
         ...prev,
@@ -101,6 +133,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
       onToggleLivePreview(true);
       const fix = await onRequestGps();
       if (fix) {
+        autoCenteredRef.current = true;
         setBoundary((prev) =>
           prev.shape === 'CIRCLE' ? { ...prev, center: { lat: fix.lat, lng: fix.lng } } : prev
         );
@@ -131,6 +164,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
       return;
     }
 
+    userAdjustedBoundaryRef.current = true;
     onSetManualLocation(lat, lng, 10);
     if (boundary.shape === 'POLYGON') {
       setBoundary((prev) => ({
@@ -237,7 +271,10 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             boundary={boundary}
             ownLocation={gpsReading}
             editable
-            onChangeBoundary={setBoundary}
+            onChangeBoundary={(next) => {
+              userAdjustedBoundaryRef.current = true;
+              setBoundary(next);
+            }}
             focusTarget={focusTarget}
             onRequestGps={handleAddLiveLocation}
             className="h-[340px] sm:h-[420px] lg:h-[500px] lg:min-h-[440px]"
@@ -318,9 +355,10 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                     max={600}
                     step={10}
                     value={boundary.radiusMeters}
-                    onChange={(e) =>
-                      setBoundary((b) => ({ ...b, radiusMeters: Number(e.target.value) }))
-                    }
+                    onChange={(e) => {
+                      userAdjustedBoundaryRef.current = true;
+                      setBoundary((b) => ({ ...b, radiusMeters: Number(e.target.value) }));
+                    }}
                     className="h-2 flex-1 cursor-pointer accent-[#10B981]"
                   />
                   <span className="w-14 text-right font-mono-tabular text-sm font-medium text-white">
