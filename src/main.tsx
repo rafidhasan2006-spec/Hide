@@ -14,6 +14,22 @@ if ('serviceWorker' in navigator) {
     reloadedForNewWorker = true;
     window.location.reload();
   });
+
+  // Installed PWAs and long-lived tabs can go a long time without a full
+  // navigation, so ask for a service-worker update on resume and periodically.
+  const checkForUpdate = () => {
+    navigator.serviceWorker
+      .getRegistration()
+      .then((registration) => registration?.update())
+      .catch(() => {});
+  };
+  window.addEventListener('load', checkForUpdate);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  });
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  }, 60_000);
 }
 
 createRoot(document.getElementById('root')!).render(
