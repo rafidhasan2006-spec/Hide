@@ -34,7 +34,7 @@ interface SplashScreenProps {
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({ onEnter }) => {
   return (
-    <div className="relative flex min-h-dvh w-full flex-col justify-between overflow-hidden bg-[#0B0E11]">
+    <div className="relative flex min-h-dvh w-full flex-col justify-between overflow-x-hidden bg-[#0B0E11]">
       <div className="absolute inset-0">
         <img
           src={HERO_BG}
@@ -48,42 +48,42 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ onEnter }) => {
         />
       </div>
 
-      <header className="relative z-10 flex items-center justify-between px-6 pt-8 sm:px-10">
-        <div className="flex items-center gap-2.5 text-sm font-semibold tracking-wide text-[#E6EDF3]">
+      <header className="safe-top relative z-10 flex items-center justify-between gap-2 px-4 pt-5 sm:px-10 sm:pt-8">
+        <div className="flex min-w-0 items-center gap-2.5 text-sm font-semibold tracking-wide text-[#E6EDF3]">
           <img
             src="/icon.svg"
             alt=""
             className="h-7 w-7 rounded-lg"
             referrerPolicy="no-referrer"
           />
-          <span>Sector Zero</span>
+          <span className="truncate">Sector Zero</span>
         </div>
         <PWAInstallButton compact />
       </header>
 
-      <main className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col justify-end px-6 pb-14 sm:px-10 sm:pb-20">
-        <p className="text-xs font-medium tracking-wider text-[#10B981]">
+      <main className="safe-bottom relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col justify-end px-4 pt-6 pb-8 sm:px-10 sm:pb-20">
+        <p className="text-[11px] font-medium tracking-wider text-[#10B981] sm:text-xs">
           Local Wi-Fi · Ground-Level GPS Multiplayer
         </p>
-        <h1 className="mt-3 max-w-2xl font-display text-[clamp(3rem,9vw,5.75rem)] leading-[0.94] font-bold tracking-tight text-white [text-wrap:balance]">
+        <h1 className="mt-3 max-w-2xl font-display text-[clamp(2.5rem,9vw,5.75rem)] leading-[0.94] font-bold tracking-tight text-white [text-wrap:balance]">
           Real-life hide &amp; seek, synced across every phone.
         </h1>
-        <p className="mt-5 max-w-xl text-base leading-relaxed text-[#CBD5E1] sm:text-lg">
-          One Impostor. Everyone else hides inside a safe, ground-level boundary.
-          No time limit, no pause, and scheduled location pings every 2 and 6 minutes.
+        <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-[#CBD5E1] sm:mt-5 sm:text-lg">
+          One Impostor. Everyone else hides inside a safe, ground-level boundary. Configurable ping
+          intervals, an optional round time limit, no pause, and no proximity alerts.
         </p>
 
-        <div className="mt-8 flex flex-wrap items-center gap-4">
+        <div className="mt-6 flex flex-col items-start gap-3 sm:mt-8 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
           <button
             type="button"
             onClick={onEnter}
-            className="inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-xl bg-[#10B981] px-8 text-base font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98] whitespace-nowrap"
+            className="inline-flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-xl bg-[#10B981] px-8 text-base font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98] whitespace-nowrap sm:w-auto"
           >
             Enter Menu
             <ArrowRight className="h-5 w-5" />
           </button>
-          <span className="text-xs text-[#9BA7B4]">
-            10m capture verification · Zero proximity alerts
+          <span className="text-[11px] text-[#9BA7B4] sm:text-xs">
+            Ground-level safety · Zero proximity alerts
           </span>
         </div>
       </main>
@@ -178,17 +178,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         className="pointer-events-none absolute inset-x-0 top-0 h-[440px] bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.16),transparent_62%)]"
       />
 
-      <header className="relative z-20 border-b border-white/[0.07] bg-[#0B0E11]/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#10B981]/30 bg-[#10B981]/10">
-              <Crosshair className="h-5 w-5 text-[#10B981]" />
+      <header className="safe-top relative z-20 border-b border-white/[0.07] bg-[#0B0E11]/85 backdrop-blur-md">
+        <div className="mx-auto flex min-h-[60px] max-w-6xl items-center justify-between gap-2 px-3 py-1.5 sm:h-16 sm:gap-4 sm:px-8 sm:py-0">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 sm:h-9 sm:w-9">
+              <Crosshair className="h-4 w-4 text-[#10B981] sm:h-5 sm:w-5" />
             </div>
-            <div className="leading-tight">
-              <div className="font-display text-xl font-bold tracking-wide text-white">
+            <div className="min-w-0 leading-tight">
+              <div className="truncate font-display text-lg font-bold tracking-wide text-white sm:text-xl">
                 Sector Zero
               </div>
-              <div className="text-[10px] font-medium tracking-[0.18em] text-[#6E7B8A]">
+              <div className="hidden text-[10px] font-medium tracking-[0.18em] text-[#6E7B8A] min-[340px]:block">
                 FIELD COMMAND
               </div>
             </div>
@@ -218,7 +218,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </button>
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <span
               className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium sm:inline-flex ${
                 connected
@@ -238,7 +238,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               type="button"
               onClick={onOpenSettings}
               aria-label="Open Settings"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-[#141920] text-[#E6EDF3] transition hover:bg-[#1E2530]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#141920] text-[#E6EDF3] transition hover:bg-[#1E2530]"
             >
               <Settings className="h-4 w-4" />
             </button>
@@ -246,15 +246,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-5 py-7 sm:px-8 sm:py-10">
+      <main className="safe-bottom relative z-10 mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-5 sm:gap-6 sm:px-8 sm:py-10">
         {savedSession && (
           <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#F59E0B]/30 bg-gradient-to-r from-[#F59E0B]/15 to-[#F59E0B]/5 p-4 sm:flex-row sm:items-center sm:p-5">
             <div className="flex items-start gap-3">
               <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F59E0B]/15">
                 <RotateCw className="h-4 w-4 text-[#F59E0B]" />
               </span>
-              <div>
-                <p className="text-sm font-semibold text-white">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold break-words text-white">
                   Active session found — Room{' '}
                   <span className="font-mono-tabular text-[#F59E0B]">{savedSession.roomCode}</span>
                 </p>
@@ -263,18 +263,18 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 </p>
               </div>
             </div>
-            <div className="flex shrink-0 items-center gap-2.5">
+            <div className="flex w-full shrink-0 items-center gap-2.5 sm:w-auto">
               <button
                 type="button"
                 onClick={onDiscardSession}
-                className="min-h-[42px] rounded-xl border border-white/15 px-4 text-xs font-medium text-[#E6EDF3] transition hover:bg-white/5 whitespace-nowrap"
+                className="min-h-[44px] flex-1 rounded-xl border border-white/15 px-4 text-xs font-medium text-[#E6EDF3] transition hover:bg-white/5 whitespace-nowrap sm:flex-none"
               >
                 Dismiss
               </button>
               <button
                 type="button"
                 onClick={onResumeSession}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#F59E0B] px-4 text-xs font-semibold text-[#0B0E11] transition hover:bg-[#F7AA27] whitespace-nowrap"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#F59E0B] px-4 text-xs font-semibold text-[#0B0E11] transition hover:bg-[#F7AA27] whitespace-nowrap sm:flex-none"
               >
                 <RotateCw className="h-3.5 w-3.5" />
                 Reconnect
@@ -283,8 +283,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-          <section className="flex flex-col gap-6 lg:col-span-8">
+        <div className="grid grid-cols-1 items-start gap-5 sm:gap-6 lg:grid-cols-12">
+          <section className="flex min-w-0 flex-col gap-5 sm:gap-6 lg:col-span-8">
             <div>
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium tracking-wider text-[#6E7B8A]">
                 <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1">
@@ -294,10 +294,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   GROUND LEVEL ONLY
                 </span>
               </div>
-              <h1 className="mt-4 max-w-2xl font-display text-[clamp(2.4rem,5vw,4rem)] leading-[0.98] font-bold tracking-tight text-white [text-wrap:balance]">
+              <h1 className="mt-4 max-w-2xl font-display text-[clamp(2.25rem,5vw,4rem)] leading-[0.98] font-bold tracking-tight text-white [text-wrap:balance]">
                 Run the next round.
               </h1>
-              <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-[#9BA7B4]">
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#9BA7B4] sm:text-[15px]">
                 Host a match, set the safe field boundary, and drop your squad into a real-life
                 game of hide &amp; seek — one Impostor, everyone else on the run.
               </p>
@@ -307,7 +307,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <button
                 type="button"
                 onClick={onCreateGame}
-                className="group relative flex min-h-[168px] flex-col justify-between overflow-hidden rounded-2xl bg-[#10B981] p-5 text-left text-[#062E22] transition hover:bg-[#16CC90] active:scale-[0.995]"
+                className="group relative flex min-h-[156px] flex-col justify-between overflow-hidden rounded-2xl bg-[#10B981] p-4 text-left text-[#062E22] transition hover:bg-[#16CC90] active:scale-[0.995] sm:min-h-[168px] sm:p-5"
               >
                 <div
                   aria-hidden="true"
@@ -324,7 +324,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-0.5" />
                 </div>
                 <div className="relative">
-                  <div className="font-display text-[28px] font-bold leading-tight tracking-wide">
+                  <div className="font-display text-2xl font-bold leading-tight tracking-wide sm:text-[28px]">
                     Create Game
                   </div>
                   <p className="mt-1 max-w-[260px] text-xs font-medium text-[#062E22]/75">
@@ -340,7 +340,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               <button
                 type="button"
                 onClick={onJoinGame}
-                className="group relative flex min-h-[168px] flex-col justify-between overflow-hidden rounded-2xl border border-white/12 bg-[#141920] p-5 text-left text-white transition hover:border-[#38BDF8]/40 hover:bg-[#17202A] active:scale-[0.995]"
+                className="group relative flex min-h-[156px] flex-col justify-between overflow-hidden rounded-2xl border border-white/12 bg-[#141920] p-4 text-left text-white transition hover:border-[#38BDF8]/40 hover:bg-[#17202A] active:scale-[0.995] sm:min-h-[168px] sm:p-5"
               >
                 <div
                   aria-hidden="true"
@@ -353,7 +353,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <ArrowRight className="h-5 w-5 text-[#9BA7B4] transition-transform group-hover:translate-x-0.5 group-hover:text-white" />
                 </div>
                 <div className="relative">
-                  <div className="font-display text-[28px] font-bold leading-tight tracking-wide">
+                  <div className="font-display text-2xl font-bold leading-tight tracking-wide sm:text-[28px]">
                     Join Game
                   </div>
                   <p className="mt-1 max-w-[260px] text-xs text-[#9BA7B4]">
@@ -366,36 +366,36 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-2xl border border-white/10 bg-[#141920] p-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+              <div className="rounded-2xl border border-white/10 bg-[#141920] p-3 sm:p-4">
                 <div className="flex items-center justify-between text-[11px] text-[#9BA7B4]">
                   Matches <Swords className="h-3.5 w-3.5 text-[#6E7B8A]" />
                 </div>
-                <div className="mt-1 font-mono-tabular text-2xl font-semibold text-white">
+                <div className="mt-1 font-mono-tabular text-xl font-semibold text-white sm:text-2xl">
                   {stats.matchesPlayed}
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-[#141920] p-4">
+              <div className="rounded-2xl border border-white/10 bg-[#141920] p-3 sm:p-4">
                 <div className="flex items-center justify-between text-[11px] text-[#9BA7B4]">
                   Wins <Trophy className="h-3.5 w-3.5 text-[#10B981]" />
                 </div>
-                <div className="mt-1 font-mono-tabular text-2xl font-semibold text-[#10B981]">
+                <div className="mt-1 font-mono-tabular text-xl font-semibold text-[#10B981] sm:text-2xl">
                   {stats.wins}
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-[#141920] p-4">
+              <div className="rounded-2xl border border-white/10 bg-[#141920] p-3 sm:p-4">
                 <div className="flex items-center justify-between text-[11px] text-[#9BA7B4]">
                   Win rate <Target className="h-3.5 w-3.5 text-[#38BDF8]" />
                 </div>
-                <div className="mt-1 font-mono-tabular text-2xl font-semibold text-[#38BDF8]">
+                <div className="mt-1 font-mono-tabular text-xl font-semibold text-[#38BDF8] sm:text-2xl">
                   {winRate}%
                 </div>
               </div>
-              <div className="rounded-2xl border border-white/10 bg-[#141920] p-4">
+              <div className="rounded-2xl border border-white/10 bg-[#141920] p-3 sm:p-4">
                 <div className="flex items-center justify-between text-[11px] text-[#9BA7B4]">
                   Survived <Shield className="h-3.5 w-3.5 text-[#F59E0B]" />
                 </div>
-                <div className="mt-1 font-mono-tabular text-2xl font-semibold text-[#E6EDF3]">
+                <div className="mt-1 font-mono-tabular text-xl font-semibold text-[#E6EDF3] sm:text-2xl">
                   {stats.survivedWins}
                 </div>
               </div>
@@ -429,8 +429,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <div>
                     <div className="text-xs font-semibold text-white">Scheduled pings only</div>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-[#9BA7B4]">
-                      Impostor sees targets every 2 min. Normal players see the Impostor every 6
-                      min.
+                      Targets refresh on the Host&apos;s ping intervals, with an optional round time
+                      limit.
                     </p>
                   </div>
                 </div>
@@ -439,8 +439,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <div>
                     <div className="text-xs font-semibold text-white">Safety &amp; fair play</div>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-[#9BA7B4]">
-                      Ground level only. No pause, no proximity alerts, captures verified within
-                      10m.
+                      Ground level only. No pause, no proximity alerts, and GPS-verified captures
+                      near the target.
                     </p>
                   </div>
                 </div>
@@ -454,7 +454,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       <button
                         type="button"
                         onClick={copyShareUrl}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[10px] font-medium text-white transition hover:bg-white/5"
+                        className="inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-md border border-white/10 px-2.5 text-[10px] font-medium text-white transition hover:bg-white/5"
                       >
                         {copiedUrl ? (
                           <>
@@ -484,7 +484,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <button
                   type="button"
                   onClick={onOpenSettings}
-                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#38BDF8] transition hover:text-[#7DD3FC]"
+                  className="inline-flex min-h-[40px] items-center gap-0.5 px-1 text-[11px] font-medium text-[#38BDF8] transition hover:text-[#7DD3FC]"
                 >
                   History <ChevronRight className="h-3 w-3" />
                 </button>

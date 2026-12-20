@@ -21,7 +21,13 @@ import {
 import { TacticalMap, type MapFocusTarget } from '../components/TacticalMap.tsx';
 import { ConfirmDialog } from '../components/ConfirmDialog.tsx';
 import type { GpsReading } from '../lib/useDeviceTelemetry.ts';
-import type { GameBoundary, GameSettings, RoomStatePayload } from '../shared/types.ts';
+import {
+  formatIntervalSeconds,
+  formatTimeLimitLabel,
+  type GameBoundary,
+  type GameSettings,
+  type RoomStatePayload,
+} from '../shared/types.ts';
 
 const IMPOSTOR_IMG = '/src/assets/images/role_impostor_emblem_1797618406721.jpg';
 const PLAYER_IMG = '/src/assets/images/role_player_emblem_1797618406616.jpg';
@@ -179,8 +185,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const safetyConfirmed = state.settings.groundLevelSafetyConfirmed;
   const canStart = state.self.isHost && enoughPlayers && safetyConfirmed;
   const captureRadius = state.settings.captureRadiusMeters;
-  const impostorPing = Math.round(state.settings.impostorPingIntervalSeconds / 60);
-  const normalPing = Math.round(state.settings.normalPingIntervalSeconds / 60);
+  const impostorPingLabel = formatIntervalSeconds(state.settings.impostorPingIntervalSeconds);
+  const normalPingLabel = formatIntervalSeconds(state.settings.normalPingIntervalSeconds);
+  const timeLimitLabel = formatTimeLimitLabel(state.settings.timeLimitSeconds);
+  const hasTimeLimit = state.settings.timeLimitSeconds > 0;
 
   const checklist = [
     {
@@ -207,14 +215,14 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         className="pointer-events-none absolute inset-x-0 top-0 h-[320px] bg-[radial-gradient(ellipse_at_top,rgba(16,185,129,0.12),transparent_65%)]"
       />
 
-      <header className="relative z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#10B981]/30 bg-[#10B981]/10">
-              <Radar className="h-5 w-5 text-[#10B981]" />
+      <header className="safe-top relative z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-8">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#10B981]/30 bg-[#10B981]/10 sm:h-9 sm:w-9">
+              <Radar className="h-4 w-4 text-[#10B981] sm:h-5 sm:w-5" />
             </div>
             <div className="min-w-0 leading-tight">
-              <div className="truncate font-display text-lg font-bold tracking-wide text-white">
+              <div className="truncate font-display text-base font-bold tracking-wide text-white sm:text-lg">
                 Match Lobby
               </div>
               <div className="flex items-center gap-1.5 text-[10px] font-medium tracking-[0.16em] text-[#6E7B8A]">
@@ -232,7 +240,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmEnd(true)}
-                className="min-h-[38px] rounded-lg border border-white/12 px-3 text-xs font-medium text-[#FCA5A5] transition hover:bg-[#EF4444]/10 whitespace-nowrap"
+                className="min-h-[44px] rounded-lg border border-white/12 px-2.5 text-[11px] font-medium text-[#FCA5A5] transition hover:bg-[#EF4444]/10 whitespace-nowrap sm:px-3 sm:text-xs"
               >
                 Close Room
               </button>
@@ -240,7 +248,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <button
                 type="button"
                 onClick={onLeaveLobbyLocal}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/12 px-3 text-xs font-medium text-[#9BA7B4] transition hover:text-white whitespace-nowrap"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-white/12 px-2.5 text-[11px] font-medium text-[#9BA7B4] transition hover:text-white whitespace-nowrap sm:px-3 sm:text-xs"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Exit Lobby
@@ -250,9 +258,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-5 px-4 py-5 sm:px-8 sm:py-7 lg:grid-cols-12">
+      <main className="safe-bottom relative z-10 mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-4 px-4 py-4 sm:gap-5 sm:px-8 sm:py-7 lg:grid-cols-12">
         <section className="flex flex-col gap-4 lg:col-span-5">
-          <div className="relative overflow-hidden rounded-2xl border border-[#10B981]/25 bg-gradient-to-br from-[#10B981]/14 via-[#141920] to-[#141920] p-5">
+          <div className="relative overflow-hidden rounded-2xl border border-[#10B981]/25 bg-gradient-to-br from-[#10B981]/14 via-[#141920] to-[#141920] p-4 sm:p-5">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full border-[14px] border-[#10B981]/10"
@@ -267,12 +275,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </span>
             </div>
 
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <div className="flex min-w-0 gap-1.5" aria-label={`Room code ${state.roomCode}`}>
+            <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+              <div
+                className="flex w-full min-w-0 gap-1.5 sm:w-auto"
+                aria-label={`Room code ${state.roomCode}`}
+              >
                 {state.roomCode.split('').map((char, index) => (
                   <span
                     key={`${char}-${index}`}
-                    className="flex h-11 w-8 items-center justify-center rounded-lg border border-white/12 bg-[#0B0E11]/80 font-mono-tabular text-xl font-semibold text-white sm:h-12 sm:w-9 sm:text-2xl"
+                    className="flex h-12 min-w-0 flex-1 items-center justify-center rounded-lg border border-white/12 bg-[#0B0E11]/80 font-mono-tabular text-xl font-semibold text-white sm:h-12 sm:w-10 sm:flex-none sm:text-2xl"
                   >
                     {char}
                   </span>
@@ -281,7 +292,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               <button
                 type="button"
                 onClick={copyCode}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-white/12 bg-[#0B0E11]/60 px-3.5 text-xs font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-white/12 bg-[#0B0E11]/60 px-3.5 text-xs font-medium text-white transition hover:bg-white/5 whitespace-nowrap sm:w-auto"
               >
                 {copied ? (
                   <>
@@ -299,15 +310,15 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
             {inviteUrl && (
               <div className="mt-4 space-y-2">
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0B0E11]/70 px-3 py-2">
-                  <span className="min-w-0 truncate font-mono-tabular text-[11px] text-[#10B981]">
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0B0E11]/70 px-3 py-2">
+                  <span className="min-w-0 flex-1 basis-[140px] truncate font-mono-tabular text-[11px] text-[#10B981]">
                     {inviteUrl}
                   </span>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
                       onClick={handleShare}
-                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/12 px-2.5 text-[11px] font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/12 px-3 text-[11px] font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
                     >
                       {shared ? (
                         <>
@@ -324,7 +335,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     <button
                       type="button"
                       onClick={copyInviteLink}
-                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-white/12 px-2.5 text-[11px] font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/12 px-3 text-[11px] font-medium text-white transition hover:bg-white/5 whitespace-nowrap"
                     >
                       {copiedLink ? (
                         <>
@@ -454,10 +465,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           )}
 
           <div className="rounded-2xl border border-white/10 bg-[#141920] p-4 sm:p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-white">Launch checklist</h2>
-              <span className="text-[10px] font-medium tracking-[0.14em] text-[#6E7B8A]">
-                NO PAUSE · NO TIMER
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="shrink-0 text-sm font-semibold text-white">Launch checklist</h2>
+              <span className="text-right text-[10px] font-medium leading-tight tracking-[0.12em] text-[#6E7B8A]">
+                {hasTimeLimit ? `LIMIT ${timeLimitLabel.toUpperCase()}` : 'NO TIME LIMIT'} · NO
+                PAUSE
               </span>
             </div>
 
@@ -563,7 +575,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 type="button"
                 onClick={handleAddLiveLocation}
                 disabled={isLocating}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 text-xs font-semibold text-[#0B0E11] transition hover:bg-[#56C9FA] disabled:opacity-60 whitespace-nowrap"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 text-xs font-semibold text-[#0B0E11] transition hover:bg-[#56C9FA] disabled:opacity-60 whitespace-nowrap"
               >
                 <MapPinPlus className="h-3.5 w-3.5" />
                 {isLocating
@@ -582,7 +594,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 onChangeBoundary={state.self.isHost ? onUpdateBoundary : undefined}
                 focusTarget={focusTarget}
                 onRequestGps={handleAddLiveLocation}
-                className="h-[320px] sm:h-[400px] lg:h-[430px]"
+                className="h-[300px] min-[380px]:h-[330px] sm:h-[400px] lg:h-[430px]"
               />
             </div>
 
@@ -608,7 +620,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <Radar className="h-3 w-3 text-[#38BDF8]" /> Impostor ping
               </div>
               <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">
-                {impostorPing} min
+                {impostorPingLabel}
               </div>
             </div>
             <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
@@ -616,14 +628,23 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 <Radar className="h-3 w-3 text-[#F59E0B]" /> Normal ping
               </div>
               <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">
-                {normalPing} min
+                {normalPingLabel}
               </div>
             </div>
             <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
               <div className="flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
-                <Timer className="h-3 w-3 text-[#9BA7B4]" /> Time limit
+                <Timer
+                  className={`h-3 w-3 ${hasTimeLimit ? 'text-[#F59E0B]' : 'text-[#9BA7B4]'}`}
+                />{' '}
+                Time limit
               </div>
-              <div className="mt-1 font-mono-tabular text-lg font-semibold text-white">None</div>
+              <div
+                className={`mt-1 font-mono-tabular text-lg font-semibold ${
+                  hasTimeLimit ? 'text-[#F59E0B]' : 'text-white'
+                }`}
+              >
+                {timeLimitLabel}
+              </div>
             </div>
             <div className="rounded-xl border border-white/10 bg-[#141920] p-3.5">
               <div className="flex items-center gap-1.5 text-[10px] text-[#9BA7B4]">
@@ -644,8 +665,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </div>
 
           <p className="text-[11px] leading-relaxed text-[#6E7B8A]">
-            Ground-level safety confirmed · No countdown timer · No pause during active play · No
-            proximity alerts when the Impostor approaches.
+            Ground-level safety confirmed ·{' '}
+            {hasTimeLimit
+              ? `Time limit ${timeLimitLabel} (surviving Normal Players win at expiry)`
+              : 'No time limit'}{' '}
+            · No pause during active play · No proximity alerts when the Impostor approaches.
           </p>
         </section>
       </main>
@@ -667,37 +691,43 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
 interface RoleRevealScreenProps {
   role: 'IMPOSTOR' | 'NORMAL';
-  impostorPingMinutes: number;
-  normalPingMinutes: number;
+  impostorPingSeconds: number;
+  normalPingSeconds: number;
+  timeLimitSeconds: number;
   captureRadiusMeters: number;
   onContinue: () => void;
 }
 
 export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
   role,
-  impostorPingMinutes,
-  normalPingMinutes,
+  impostorPingSeconds,
+  normalPingSeconds,
+  timeLimitSeconds,
   captureRadiusMeters,
   onContinue,
 }) => {
   const isImpostor = role === 'IMPOSTOR';
   const [imgFailed, setImgFailed] = useState(false);
+  const ownPingLabel = formatIntervalSeconds(
+    isImpostor ? impostorPingSeconds : normalPingSeconds
+  );
+  const timeLimitLabel = formatTimeLimitLabel(timeLimitSeconds);
 
   return (
-    <div className="relative flex min-h-dvh w-full flex-col items-center justify-center overflow-hidden bg-[#0B0E11] px-5 py-10">
+    <div className="safe-top safe-bottom relative flex min-h-dvh w-full flex-col items-center justify-center overflow-x-hidden bg-[#0B0E11] px-4 py-6 sm:px-5 sm:py-10">
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_at_top,${
           isImpostor ? 'rgba(239,68,68,0.16)' : 'rgba(16,185,129,0.16)'
         },transparent_65%)]`}
       />
-      <div className="relative w-full max-w-md rounded-3xl border border-white/12 bg-[#141920] p-7 text-center shadow-2xl shadow-black/40 sm:p-9">
+      <div className="relative w-full max-w-md rounded-2xl border border-white/12 bg-[#141920] p-5 text-center shadow-2xl shadow-black/40 sm:rounded-3xl sm:p-9">
         <p className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#0B0E11] px-3 py-1 text-[10px] font-medium tracking-[0.14em] text-[#9BA7B4]">
           <Shield className="h-3 w-3" />
           PRIVATE ROLE ASSIGNMENT
         </p>
 
-        <div className="relative mx-auto mt-6 flex h-36 w-36 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#0B0E11]">
+        <div className="relative mx-auto mt-5 flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#0B0E11] sm:mt-6 sm:h-36 sm:w-36">
           <div
             aria-hidden="true"
             className={`absolute inset-0 opacity-40 ${
@@ -722,7 +752,7 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
         </div>
 
         <h1
-          className={`mt-5 font-display text-5xl font-bold tracking-wide ${
+          className={`mt-4 font-display text-4xl font-bold tracking-wide sm:mt-5 sm:text-5xl ${
             isImpostor ? 'text-[#EF4444]' : 'text-[#10B981]'
           }`}
         >
@@ -739,13 +769,15 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
           <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11] p-3">
             <div className="text-[10px] uppercase tracking-wider text-[#6E7B8A]">Your pings</div>
             <div className="mt-0.5 font-mono-tabular text-sm font-semibold text-white">
-              {isImpostor ? impostorPingMinutes : normalPingMinutes} min
+              {ownPingLabel}
             </div>
           </div>
           <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11] p-3">
-            <div className="text-[10px] uppercase tracking-wider text-[#6E7B8A]">Capture</div>
+            <div className="text-[10px] uppercase tracking-wider text-[#6E7B8A]">
+              {timeLimitSeconds > 0 ? 'Time limit' : 'Capture'}
+            </div>
             <div className="mt-0.5 font-mono-tabular text-sm font-semibold text-white">
-              {captureRadiusMeters}m
+              {timeLimitSeconds > 0 ? timeLimitLabel : `${captureRadiusMeters}m`}
             </div>
           </div>
         </div>
@@ -754,12 +786,22 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
           <p>
             <strong className="text-white">Location updates:</strong>{' '}
             {isImpostor
-              ? `Approximate positions of active players refresh every ${impostorPingMinutes} minutes.`
-              : `Impostor approximate position refreshes every ${normalPingMinutes} minutes.`}
+              ? `Approximate positions of active players refresh every ${formatIntervalSeconds(
+                  impostorPingSeconds
+                )}.`
+              : `Impostor approximate position refreshes every ${formatIntervalSeconds(
+                  normalPingSeconds
+                )}.`}
           </p>
           <p>
-            <strong className="text-white">Rules:</strong> No time limit, no pause, and no
-            proximity alerts when players are near.
+            <strong className="text-white">Time limit:</strong>{' '}
+            {timeLimitSeconds > 0
+              ? `${timeLimitLabel}. Surviving Normal Players win when it expires.`
+              : 'No limit. Match ends when the Impostor captures every Normal Player.'}
+          </p>
+          <p>
+            <strong className="text-white">Rules:</strong> No pause, and no proximity alerts when
+            players are near. Capture radius {captureRadiusMeters}m.
           </p>
           <p>
             <strong className="text-white">Safety:</strong> Stay strictly on ground level.
@@ -770,7 +812,7 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
         <button
           type="button"
           onClick={onContinue}
-          className={`mt-6 min-h-[52px] w-full rounded-xl text-base font-semibold transition active:scale-[0.98] ${
+          className={`mt-5 min-h-[52px] w-full rounded-xl text-base font-semibold transition active:scale-[0.98] sm:mt-6 ${
             isImpostor
               ? 'bg-[#EF4444] text-white hover:bg-[#F25959]'
               : 'bg-[#10B981] text-[#0B0E11] hover:bg-[#16CC90]'

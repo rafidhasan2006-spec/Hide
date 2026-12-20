@@ -352,12 +352,9 @@ export default function App() {
           return (
             <RoleRevealScreen
               role={roomState.self.role}
-              impostorPingMinutes={Math.round(
-                roomState.settings.impostorPingIntervalSeconds / 60
-              )}
-              normalPingMinutes={Math.round(
-                roomState.settings.normalPingIntervalSeconds / 60
-              )}
+              impostorPingSeconds={roomState.settings.impostorPingIntervalSeconds}
+              normalPingSeconds={roomState.settings.normalPingIntervalSeconds}
+              timeLimitSeconds={roomState.settings.timeLimitSeconds}
               captureRadiusMeters={roomState.settings.captureRadiusMeters}
               onContinue={() => {
                 setRoleAckedForRoom(roomState.roomCode);
@@ -510,7 +507,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-4 right-4 left-4 z-[950] mx-auto max-w-md rounded-xl border border-white/15 bg-[#141920]/95 px-4 py-3 text-sm text-white shadow-2xl backdrop-blur-md"
+          className="fixed top-[calc(1rem+env(safe-area-inset-top))] right-3 left-3 z-[950] mx-auto max-w-md rounded-xl border border-white/15 bg-[#141920]/95 px-4 py-3 text-sm text-white shadow-2xl backdrop-blur-md sm:right-4 sm:left-4"
         >
           <div className="flex items-start justify-between gap-3">
             <div>

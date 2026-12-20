@@ -33,6 +33,8 @@ export interface GameSettings {
   maxCaptureAccuracyMeters: number;
   impostorPingIntervalSeconds: number;
   normalPingIntervalSeconds: number;
+  // 0 = no round time limit. When > 0, surviving Normal Players win at expiry.
+  timeLimitSeconds: number;
   boundaryGraceSeconds: number;
   disconnectGraceSeconds: number;
   captureConfirmReadings: number;
@@ -187,12 +189,27 @@ export const DEFAULT_SETTINGS: GameSettings = {
   maxCaptureAccuracyMeters: 25,
   impostorPingIntervalSeconds: 120,
   normalPingIntervalSeconds: 360,
+  timeLimitSeconds: 0,
   boundaryGraceSeconds: 30,
   disconnectGraceSeconds: 90,
   captureConfirmReadings: 2,
   groundLevelSafetyConfirmed: false,
   excludedHazardsNote: 'Ground-level only: no rooftops, balconies, elevated structures, climbing, restricted buildings, or roads.',
 };
+
+export function formatIntervalSeconds(seconds: number): string {
+  const total = Math.max(0, Math.round(Number.isFinite(seconds) ? seconds : 0));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  if (minutes === 0) return `${secs} sec`;
+  if (secs === 0) return `${minutes} min`;
+  return `${minutes} min ${secs} sec`;
+}
+
+export function formatTimeLimitLabel(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 'No limit';
+  return formatIntervalSeconds(seconds);
+}
 
 export const DEFAULT_BOUNDARY: GameBoundary = {
   shape: 'CIRCLE',

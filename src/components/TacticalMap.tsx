@@ -509,7 +509,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       <div ref={containerRef} className="h-full w-full" />
 
       {/* Top-left live location coordinate readout */}
-      <div className="pointer-events-none absolute top-3 left-14 z-[400] max-w-[calc(100%-120px)] truncate rounded-xl border border-white/12 bg-[#0B0E11]/88 px-3 py-1.5 font-mono-tabular text-[11px] text-[#E6EDF3] backdrop-blur-md">
+      <div className="pointer-events-none absolute top-3 left-14 z-[400] max-w-[calc(100%-7rem)] truncate rounded-xl border border-white/12 bg-[#0B0E11]/88 px-3 py-1.5 font-mono-tabular text-[11px] text-[#E6EDF3] backdrop-blur-md">
         {ownLocation ? (
           <span>
             {ownLocation.lat.toFixed(5)}, {ownLocation.lng.toFixed(5)} · ±
@@ -521,23 +521,23 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
           </span>
         )}
         {tileMode === 'offline' && (
-          <div className="pointer-events-auto absolute top-3 left-1/2 z-[401] flex -translate-x-1/2 items-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#0B0E11]/92 px-3 py-1.5 text-[11px] text-[#FDE68A] backdrop-blur-md">
-            <span>Map tiles didn't load</span>
-            <button
-              type="button"
-              onClick={() => applyProviderRef.current?.(0)}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#F59E0B]/15 px-2 py-1 font-medium text-[#FDE68A] hover:bg-[#F59E0B]/25"
-            >
-              <RotateCw className="h-3 w-3" />
-              Retry map
-            </button>
-          </div>
-        )}
-
-        {tileMode === 'offline' && (
           <span className="ml-2 text-[#F59E0B]">· Grid view</span>
         )}
       </div>
+
+      {tileMode === 'offline' && (
+        <div className="absolute top-14 left-1/2 z-[401] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#0B0E11]/92 px-3 py-1.5 text-center text-[11px] text-[#FDE68A] backdrop-blur-md">
+          <span>Map tiles didn&apos;t load</span>
+          <button
+            type="button"
+            onClick={() => applyProviderRef.current?.(0)}
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#F59E0B]/15 px-2 font-medium text-[#FDE68A] hover:bg-[#F59E0B]/25"
+          >
+            <RotateCw className="h-3 w-3" />
+            Retry map
+          </button>
+        </div>
+      )}
 
       {/* Right-side map controls (touch targets >= 40px) */}
       <div className="pointer-events-none absolute top-3 right-3 z-[400] flex flex-col gap-2">
@@ -579,7 +579,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
 
       {/* Subtle bottom legend */}
       {showLegend && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-[400] flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-[#0B0E11]/88 px-3 py-1.5 text-[11px] text-[#E6EDF3]/85 backdrop-blur-md">
+        <div className="pointer-events-none absolute bottom-3 left-3 z-[400] flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-[#0B0E11]/88 px-3 py-1.5 text-[11px] text-[#E6EDF3]/85 backdrop-blur-md">
           <span>
             <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[#10B981]" />
             Boundary

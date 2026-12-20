@@ -55,6 +55,24 @@
   padding-top: max(0.5rem, env(safe-area-inset-top));
 }
 
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+@media (max-width: 640px) {
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
 /* Dark tactical Leaflet styling */
 .leaflet-container {
   background: #0d1218 !important;
@@ -78,9 +96,9 @@
   background: rgba(17, 22, 29, 0.92) !important;
   color: #e6edf3 !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-  width: 40px !important;
-  height: 40px !important;
-  line-height: 40px !important;
+  width: 44px !important;
+  height: 44px !important;
+  line-height: 44px !important;
 }
 
 .leaflet-control-zoom a:hover {

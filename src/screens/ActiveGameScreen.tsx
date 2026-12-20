@@ -19,6 +19,7 @@ import {
   Shield,
   ShieldAlert,
   Target,
+  Timer,
   Users,
   Wifi,
   WifiOff,
@@ -31,6 +32,8 @@ import type { GpsPermissionState, GpsReading } from '../lib/useDeviceTelemetry.t
 import {
   distanceOutsideBoundaryMeters,
   formatClockTime,
+  formatIntervalSeconds,
+  formatTimeLimitLabel,
   haversineMeters,
   isInsideBoundary,
   type ChatMessage,
@@ -162,7 +165,16 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
 
   const isImpostor = state.self.role === 'IMPOSTOR';
   const isEliminated = state.self.status !== 'ACTIVE';
-  const pingIntervalMin = Math.round(state.pings.intervalSeconds / 60);
+  const pingIntervalLabel = formatIntervalSeconds(state.pings.intervalSeconds);
+  const timeLimitSeconds = state.settings.timeLimitSeconds;
+  const hasTimeLimit = timeLimitSeconds > 0 && state.startedAt !== null;
+  const timeLimitEndsAt =
+    hasTimeLimit && state.startedAt !== null
+      ? state.startedAt + timeLimitSeconds * 1000
+      : null;
+  const msToTimeLimitEnd =
+    timeLimitEndsAt !== null ? Math.max(0, timeLimitEndsAt - now) : 0;
+  const timeLimitLabel = formatTimeLimitLabel(timeLimitSeconds);
   const pendingRejoins = state.players.filter((p) => p.rejoinRequested && p.status === 'LEFT');
   const ownAccuracy = ownLocation ? Math.round(ownLocation.accuracy) : null;
   const accuracyQuality =
@@ -200,11 +212,11 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
   };
 
   return (
-    <div className="flex min-h-dvh w-full flex-col bg-[#0B0E11] pb-[68px] lg:pb-0">
-      {/* Compact Sticky Top Bar (52px) — No countdown timer, No pause button */}
-      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0E11]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-[56px] max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex min-h-dvh w-full flex-col bg-[#0B0E11] pb-[calc(76px+env(safe-area-inset-bottom))] lg:pb-0">
+      {/* Compact Sticky Top Bar — No countdown timer, No pause button */}
+      <header className="safe-top sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0E11]/95 backdrop-blur-md">
+        <div className="mx-auto flex min-h-[56px] max-w-7xl items-center justify-between gap-2 px-3 py-1.5 sm:gap-3 sm:px-6 sm:py-0">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <span
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
                 isImpostor
@@ -221,7 +233,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`truncate font-display text-base font-bold tracking-wide sm:text-lg ${
+                  className={`truncate font-display text-[15px] font-bold tracking-wide min-[380px]:text-base sm:text-lg ${
                     isImpostor ? 'text-[#F87171]' : 'text-[#34D399]'
                   }`}
                 >
@@ -314,9 +326,9 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
           </nav>
 
           {/* Quiet live telemetry (GPS accuracy, battery, connection) */}
-          <div className="flex shrink-0 items-center gap-1.5 font-mono-tabular text-[11px] text-[#9BA7B4]">
+          <div className="flex shrink-0 items-center gap-1 font-mono-tabular text-[10px] text-[#9BA7B4] sm:gap-1.5 sm:text-[11px]">
             <span
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 ${
+              className={`inline-flex items-center gap-1 rounded-lg border px-1.5 py-1 sm:px-2 ${
                 ownLocation && accuracyQuality
                   ? 'border-white/10 bg-[#141920] text-[#E6EDF3]'
                   : 'border-[#F59E0B]/25 bg-[#F59E0B]/10 text-[#F59E0B]'
@@ -355,7 +367,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
       </header>
 
       {/* Critical Non-Proximity Warnings */}
-      <div className="mx-auto w-full max-w-7xl space-y-2 px-4 pt-3 empty:hidden sm:px-6">
+      <div className="mx-auto w-full max-w-7xl space-y-2 px-3 pt-3 empty:hidden sm:px-6">
         {lowBattery && (
           <div className="flex items-center gap-2.5 rounded-xl border border-[#F59E0B]/35 bg-[#F59E0B]/10 px-4 py-2.5 text-xs text-[#FDE68A]">
             <BatteryLow className="h-4 w-4 shrink-0 text-[#F59E0B]" />
@@ -387,12 +399,14 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
         )}
 
         {(gpsStatus === 'denied' || gpsError) && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/12 bg-[#141920] px-4 py-2.5 text-xs text-[#CBD5E1]">
-            <span>{gpsError || 'GPS permission is required during active play.'}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/12 bg-[#141920] px-3 py-2.5 text-xs text-[#CBD5E1] sm:px-4">
+            <span className="min-w-0 flex-1 basis-[180px]">
+              {gpsError || 'GPS permission is required during active play.'}
+            </span>
             <button
               type="button"
               onClick={onRequestGps}
-              className="min-h-[34px] shrink-0 rounded-lg bg-[#38BDF8]/15 px-3 font-medium text-[#38BDF8] whitespace-nowrap"
+              className="min-h-[40px] shrink-0 rounded-lg bg-[#38BDF8]/15 px-3 font-medium text-[#38BDF8] whitespace-nowrap"
             >
               Retry GPS
             </button>
@@ -401,7 +415,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
       </div>
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-5 px-4 py-4 sm:px-6">
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-3 py-4 sm:gap-5 sm:px-6">
         {/* Eliminated / Left Banner */}
         {isEliminated && (
           <div className="flex flex-col justify-between gap-4 rounded-2xl border border-white/12 bg-[#141920] p-5 sm:flex-row sm:items-center">
@@ -442,9 +456,9 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
         {tab === 'play' && (
           <div className="grid flex-1 grid-cols-1 items-start gap-5 lg:grid-cols-12">
             {/* Primary Map & Scheduled Ping Card */}
-            <section className="flex flex-col gap-4 lg:col-span-8">
+            <section className="flex min-w-0 flex-col gap-4 lg:col-span-8">
               <div
-                className={`relative overflow-hidden rounded-2xl border p-5 ${
+                className={`relative overflow-hidden rounded-2xl border p-4 sm:p-5 ${
                   isImpostor
                     ? 'border-[#EF4444]/25 bg-gradient-to-br from-[#EF4444]/[0.13] via-[#141920] to-[#141920]'
                     : 'border-[#10B981]/25 bg-gradient-to-br from-[#10B981]/[0.12] via-[#141920] to-[#141920]'
@@ -466,13 +480,13 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                       />
                       YOUR OBJECTIVE
                     </div>
-                    <h1 className="mt-1.5 font-display text-2xl font-bold tracking-wide text-white sm:text-3xl">
+                    <h1 className="mt-1.5 font-display text-xl font-bold tracking-wide text-white sm:text-3xl">
                       {isImpostor ? 'Track active targets' : 'Stay hidden on ground level'}
                     </h1>
                     <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-[#9BA7B4]">
                       {isImpostor
-                        ? `Normal Player positions refresh every ${pingIntervalMin} min. Use each ping to close distance — captures verify within ${state.settings.captureRadiusMeters}m at GPS accuracy ±${state.settings.maxCaptureAccuracyMeters}m or better.`
-                        : `The Impostor's approximate position refreshes every ${pingIntervalMin} min. Stay inside ${state.boundary.label} and keep moving between pings.`}
+                        ? `Normal Player positions refresh every ${pingIntervalLabel}. Use each ping to close distance — captures verify within ${state.settings.captureRadiusMeters}m at GPS accuracy ±${state.settings.maxCaptureAccuracyMeters}m or better.`
+                        : `The Impostor's approximate position refreshes every ${pingIntervalLabel}. Stay inside ${state.boundary.label} and keep moving between pings.`}
                     </p>
                   </div>
 
@@ -480,7 +494,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setConfirmLeave(true)}
-                      className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3.5 text-xs font-semibold text-[#FDE68A] transition hover:bg-[#F59E0B]/20 whitespace-nowrap"
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3.5 text-xs font-semibold text-[#FDE68A] transition hover:bg-[#F59E0B]/20 whitespace-nowrap"
                     >
                       <LogOut className="h-4 w-4 text-[#F59E0B]" />
                       Leave Game
@@ -488,8 +502,12 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                   )}
                 </div>
 
-                <div className="relative mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                  <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11]/65 px-3 py-2.5">
+                <div
+                  className={`relative mt-4 grid grid-cols-2 gap-2 sm:gap-2.5 ${
+                    hasTimeLimit ? 'sm:grid-cols-3 xl:grid-cols-5' : 'sm:grid-cols-4'
+                  }`}
+                >
+                  <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11]/65 px-2.5 py-2.5 sm:px-3">
                     <div className="flex items-center gap-1 text-[10px] font-medium tracking-wider text-[#9BA7B4]">
                       <Radar className="h-3 w-3" /> NEXT INTEL
                     </div>
@@ -506,7 +524,25 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11]/65 px-3 py-2.5">
+                  {hasTimeLimit && (
+                    <div className="rounded-xl border border-[#F59E0B]/20 bg-[#0B0E11]/65 px-2.5 py-2.5 sm:px-3">
+                      <div className="flex items-center gap-1 text-[10px] font-medium tracking-wider text-[#9BA7B4]">
+                        <Timer className="h-3 w-3 text-[#F59E0B]" /> TIME LEFT
+                      </div>
+                      <div
+                        className={`mt-0.5 font-mono-tabular text-xl font-semibold ${
+                          msToTimeLimitEnd <= 60000 ? 'text-[#F59E0B]' : 'text-white'
+                        }`}
+                      >
+                        {formatCountdown(msToTimeLimitEnd)}
+                      </div>
+                      <div className="mt-1 text-[10px] text-[#6E7B8A]">
+                        Limit {timeLimitLabel}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11]/65 px-2.5 py-2.5 sm:px-3">
                     <div className="flex items-center gap-1 text-[10px] font-medium tracking-wider text-[#9BA7B4]">
                       <Clock3 className="h-3 w-3" /> LAST PING
                     </div>
@@ -516,11 +552,11 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                         : '—'}
                     </div>
                     <div className="mt-1 text-[10px] text-[#6E7B8A]">
-                      Every {pingIntervalMin} min schedule
+                      Every {pingIntervalLabel}
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11]/65 px-3 py-2.5">
+                  <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11]/65 px-2.5 py-2.5 sm:px-3">
                     <div className="flex items-center gap-1 text-[10px] font-medium tracking-wider text-[#9BA7B4]">
                       <Crosshair className="h-3 w-3" /> GPS SIGNAL
                     </div>
@@ -542,7 +578,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11]/65 px-3 py-2.5">
+                  <div className="rounded-xl border border-white/[0.07] bg-[#0B0E11]/65 px-2.5 py-2.5 sm:px-3">
                     <div className="flex items-center gap-1 text-[10px] font-medium tracking-wider text-[#9BA7B4]">
                       <MapPin className="h-3 w-3" /> BOUNDARY
                     </div>
@@ -575,15 +611,15 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                 focusTarget={focusTarget}
                 refreshKey={tab}
                 onRequestGps={handleUpdateLiveLocation}
-                className="h-[360px] sm:h-[440px] lg:h-[490px]"
+                className="h-[300px] min-[380px]:h-[340px] sm:h-[440px] lg:h-[490px]"
               />
 
               {/* Live Location Data & One-Tap Refresh */}
               {state.self.status === 'ACTIVE' && (
-                <div className="rounded-2xl border border-white/10 bg-[#141920] p-4">
+                <div className="rounded-2xl border border-white/10 bg-[#141920] p-3.5 sm:p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
                         <span className="relative flex h-2 w-2">
                           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10B981] opacity-60" />
                           <span className="relative inline-flex h-2 w-2 rounded-full bg-[#10B981]" />
@@ -601,7 +637,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                       type="button"
                       onClick={handleUpdateLiveLocation}
                       disabled={isLocating}
-                      className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-[#38BDF8] px-3.5 text-xs font-semibold text-[#0B0E11] hover:bg-[#56C9FA] disabled:opacity-60 whitespace-nowrap"
+                      className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#38BDF8] px-3.5 text-xs font-semibold text-[#0B0E11] hover:bg-[#56C9FA] disabled:opacity-60 whitespace-nowrap sm:w-auto"
                     >
                       <MapPinPlus className="h-3.5 w-3.5" />
                       {isLocating ? 'Locating...' : 'Update Live Location'}
@@ -669,9 +705,9 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
               )}
 
               {/* Scheduled Ping List */}
-              <div className="rounded-2xl border border-white/10 bg-[#141920] p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
+              <div className="rounded-2xl border border-white/10 bg-[#141920] p-3.5 sm:p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0B0E11]">
                       <Radar
                         className={`h-4 w-4 ${
@@ -679,12 +715,12 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                         }`}
                       />
                     </span>
-                    <div>
+                    <div className="min-w-0">
                       <div className="text-xs font-semibold text-white">
                         {isImpostor ? 'Latest scheduled target pings' : 'Latest Impostor ping'}
                       </div>
-                      <div className="text-[10px] text-[#6E7B8A]">
-                        Refreshes every {pingIntervalMin} min · no live tracking between pings
+                      <div className="text-[10px] leading-relaxed text-[#6E7B8A]">
+                        Refreshes every {pingIntervalLabel} · no live tracking between pings
                       </div>
                     </div>
                   </div>
@@ -698,8 +734,8 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                     <p className="text-xs leading-relaxed text-[#9BA7B4]">
                       {state.pings.lastUpdatedAt === null
                         ? isImpostor
-                          ? `First approximate location snapshot arrives ${pingIntervalMin} minutes after game start. No live tracking between intervals.`
-                          : `The Impostor's approximate position is revealed strictly every ${pingIntervalMin} minutes after game start.`
+                          ? `First approximate location snapshot arrives ${pingIntervalLabel} after game start. No live tracking between intervals.`
+                          : `The Impostor's approximate position is revealed strictly every ${pingIntervalLabel} after game start.`
                         : 'No active player positions were recorded during the last scheduled update.'}
                     </p>
                   </div>
@@ -762,7 +798,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                               });
                               setTab('map');
                             }}
-                            className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#141920] px-2.5 text-[11px] font-medium text-[#E6EDF3] transition hover:border-[#38BDF8]/40 hover:text-white whitespace-nowrap"
+                            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#141920] px-2.5 text-[11px] font-medium text-[#E6EDF3] transition hover:border-[#38BDF8]/40 hover:text-white whitespace-nowrap"
                           >
                             <Crosshair className="h-3 w-3 text-[#38BDF8]" />
                             Locate
@@ -776,9 +812,9 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
             </section>
 
             {/* Right Status Panel */}
-            <aside className="flex flex-col gap-4 lg:col-span-4">
+            <aside className="flex min-w-0 flex-col gap-4 lg:col-span-4">
               {/* Live Player Counters */}
-              <div className="rounded-2xl border border-white/10 bg-[#141920] p-4">
+              <div className="rounded-2xl border border-white/10 bg-[#141920] p-3.5 sm:p-4">
                 <div className="flex items-center justify-between">
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
                     <Activity className="h-4 w-4 text-[#9BA7B4]" />
@@ -829,7 +865,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
               </div>
 
               {/* Event Log (Captures, Leaves, Boundary Out, Connections) */}
-              <div className="flex flex-1 flex-col rounded-2xl border border-white/10 bg-[#141920] p-5">
+              <div className="flex flex-1 flex-col rounded-2xl border border-white/10 bg-[#141920] p-3.5 sm:p-5">
                 <div className="flex items-center justify-between">
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
                     <Activity className="h-4 w-4 text-[#9BA7B4]" />
@@ -907,7 +943,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
         {/* TAB 2: FULL-SCREEN INTERACTIVE MAP SCREEN */}
         {tab === 'map' && (
           <section className="flex flex-1 flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#141920] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#141920] p-3.5 sm:p-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="rounded-md border border-[#10B981]/25 bg-[#10B981]/10 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#10B981]">
@@ -926,7 +962,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                     {formatClockTime(state.pings.lastUpdatedAt)}
                   </span>
                   {' · '}
-                  Interval: every {pingIntervalMin} min
+                  Interval: every {pingIntervalLabel}
                   {' · '}
                   Stay on ground level
                 </p>
@@ -938,13 +974,13 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                     : 'Live GPS: Waiting for first fix'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 {state.self.status === 'ACTIVE' && (
                   <button
                     type="button"
                     onClick={handleUpdateLiveLocation}
                     disabled={isLocating}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 text-xs font-semibold text-[#0B0E11] disabled:opacity-60 whitespace-nowrap"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#38BDF8] px-3 text-xs font-semibold text-[#0B0E11] disabled:opacity-60 whitespace-nowrap sm:flex-none"
                   >
                     <MapPinPlus className="h-3.5 w-3.5" />
                     {isLocating ? 'Locating' : 'Add Live'}
@@ -954,7 +990,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmLeave(true)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 text-xs font-semibold text-[#FDE68A] whitespace-nowrap"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 text-xs font-semibold text-[#FDE68A] whitespace-nowrap sm:flex-none"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     Leave Game
@@ -970,7 +1006,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
               focusTarget={focusTarget}
               refreshKey={tab}
               onRequestGps={handleUpdateLiveLocation}
-              className="h-[calc(100dvh-250px)] min-h-[420px]"
+              className="h-[calc(100dvh-310px)] min-h-[340px] sm:h-[calc(100dvh-250px)] sm:min-h-[420px]"
             />
           </section>
         )}
@@ -983,7 +1019,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] text-[#6E7B8A]">
                   <Users className="h-3 w-3 text-[#38BDF8]" /> SQUAD STATUS
                 </div>
-                <h1 className="mt-1 font-display text-3xl font-bold tracking-wide text-white">
+                <h1 className="mt-1 font-display text-2xl font-bold tracking-wide text-white sm:text-3xl">
                   Player Status
                 </h1>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] font-medium">
@@ -1001,12 +1037,12 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                   </span>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 {state.self.status === 'ACTIVE' && (
                   <button
                     type="button"
                     onClick={() => setConfirmLeave(true)}
-                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3.5 text-xs font-semibold text-[#FDE68A] whitespace-nowrap"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3.5 text-xs font-semibold text-[#FDE68A] whitespace-nowrap sm:flex-none"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     Leave Game
@@ -1016,7 +1052,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmEnd(true)}
-                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-3.5 text-xs font-semibold text-[#FCA5A5] whitespace-nowrap"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#EF4444]/40 bg-[#EF4444]/10 px-3.5 text-xs font-semibold text-[#FCA5A5] whitespace-nowrap sm:flex-none"
                   >
                     <OctagonX className="h-3.5 w-3.5" />
                     End Game
@@ -1032,16 +1068,16 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                   {pendingRejoins.map((p) => (
                     <li
                       key={p.id}
-                      className="flex items-center justify-between gap-3 rounded-xl bg-[#0B0E11]/70 px-3.5 py-2.5"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#0B0E11]/70 px-3.5 py-2.5"
                     >
-                      <span className="text-sm text-white">
+                      <span className="min-w-0 text-sm text-white">
                         {p.name} <span className="text-xs text-[#9BA7B4]">(left earlier)</span>
                       </span>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => onAuthorizeRejoin(p.id, false)}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-[#EF4444] hover:bg-white/5"
+                          className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 text-[#EF4444] hover:bg-white/5"
                           aria-label={`Deny ${p.name}`}
                         >
                           <X className="h-4 w-4" />
@@ -1049,7 +1085,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                         <button
                           type="button"
                           onClick={() => onAuthorizeRejoin(p.id, true)}
-                          className="flex h-9 items-center gap-1.5 rounded-lg bg-[#10B981] px-3 text-xs font-semibold text-[#0B0E11]"
+                          className="flex h-10 items-center gap-1.5 rounded-lg bg-[#10B981] px-3 text-xs font-semibold text-[#0B0E11]"
                         >
                           <Check className="h-3.5 w-3.5" />
                           Allow
@@ -1068,7 +1104,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                   return (
                     <li
                       key={p.id}
-                      className="flex min-h-[68px] items-center justify-between gap-4 px-4 py-3 sm:px-5"
+                      className="flex flex-col items-stretch gap-2.5 px-3.5 py-3 sm:min-h-[68px] sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5"
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         <span
@@ -1136,7 +1172,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                         </div>
                       </div>
 
-                      <div className="shrink-0 text-right">
+                      <div className="flex shrink-0 items-center gap-2 sm:flex-col sm:items-end sm:gap-0">
                         <div
                           className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${meta.colorClass} ${
                             p.status === 'ACTIVE'
@@ -1151,17 +1187,17 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                           {meta.label}
                         </div>
                         {p.capturedAt && (
-                          <div className="mt-1 font-mono-tabular text-[10px] text-[#6E7B8A]">
+                          <div className="font-mono-tabular text-[10px] text-[#6E7B8A] sm:mt-1">
                             {formatClockTime(p.capturedAt)}
                           </div>
                         )}
                         {p.leftAt && (
-                          <div className="mt-1 font-mono-tabular text-[10px] text-[#6E7B8A]">
+                          <div className="font-mono-tabular text-[10px] text-[#6E7B8A] sm:mt-1">
                             {formatClockTime(p.leftAt)}
                           </div>
                         )}
                         {p.outAt && (
-                          <div className="mt-1 font-mono-tabular text-[10px] text-[#6E7B8A]">
+                          <div className="font-mono-tabular text-[10px] text-[#6E7B8A] sm:mt-1">
                             {formatClockTime(p.outAt)}
                           </div>
                         )}
@@ -1182,7 +1218,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                 <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] text-[#6E7B8A]">
                   <Lock className="h-3 w-3 text-[#10B981]" /> NORMAL PLAYERS ONLY
                 </div>
-                <h1 className="mt-1 font-display text-3xl font-bold tracking-wide text-white">
+                <h1 className="mt-1 font-display text-2xl font-bold tracking-wide text-white sm:text-3xl">
                   Squad Chat
                 </h1>
                 <p className="mt-1 text-xs text-[#9BA7B4]">
@@ -1197,8 +1233,8 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
             </div>
 
             <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#141920]">
-              <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
-                <span className="flex items-center gap-2 text-xs font-semibold text-white">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3.5 py-3 sm:px-4">
+                <span className="flex min-w-0 items-center gap-2 text-xs font-semibold text-white">
                   <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#10B981]/25 bg-[#10B981]/10">
                     <MessageCircle className="h-3.5 w-3.5 text-[#10B981]" />
                   </span>
@@ -1214,10 +1250,10 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
 
               <div
                 ref={chatListRef}
-                className="min-h-[280px] max-h-[52vh] flex-1 space-y-3 overflow-y-auto px-4 py-4"
+                className="max-h-[48dvh] min-h-[220px] flex-1 space-y-3 overflow-y-auto px-3.5 py-4 sm:max-h-[52vh] sm:min-h-[280px] sm:px-4"
               >
                 {chatMessages.length === 0 ? (
-                  <div className="flex h-full min-h-[240px] flex-col items-center justify-center px-4 text-center">
+                  <div className="flex h-full min-h-[200px] flex-col items-center justify-center px-4 text-center sm:min-h-[240px]">
                     <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#10B981]/25 bg-[#10B981]/10">
                       <MessageCircle className="h-5 w-5 text-[#10B981]" />
                     </span>
@@ -1288,12 +1324,12 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                         autoComplete="off"
                         enterKeyHint="send"
                         aria-label="Message Normal Players team chat"
-                        className="min-h-[46px] min-w-0 flex-1 rounded-xl border border-white/12 bg-[#0B0E11] px-3.5 text-sm text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none"
+                        className="min-h-[48px] min-w-0 flex-1 rounded-xl border border-white/12 bg-[#0B0E11] px-3.5 text-base text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none sm:text-sm"
                       />
                       <button
                         type="submit"
                         disabled={!chatDraft.trim()}
-                        className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-4 text-sm font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#10B981] px-4 text-sm font-semibold text-[#0B0E11] transition hover:bg-[#16CC90] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Send className="h-4 w-4" />
                         Send
@@ -1335,7 +1371,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
       {/* Mobile Bottom Tab Bar (60px height; stays within 15% mobile sticky cap with 52px header) */}
       <nav
         aria-label="Game views"
-        className="fixed right-0 bottom-0 left-0 z-40 border-t border-white/[0.08] bg-[#0B0E11]/95 backdrop-blur-md pb-safe lg:hidden"
+        className="fixed right-0 bottom-0 left-0 z-40 border-t border-white/[0.08] bg-[#0B0E11]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
       >
         <div
           className={`grid h-[58px] items-center ${

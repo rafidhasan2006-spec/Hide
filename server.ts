@@ -12,6 +12,7 @@ import {
   approximateCoord,
   distanceOutsideBoundaryMeters,
   extractRoomCode,
+  formatTimeLimitLabel,
   haversineMeters,
   isInsideBoundary,
   type ClientMessage,
@@ -89,6 +90,7 @@ interface GameRoom {
   };
   impostorPingTimer: NodeJS.Timeout | null;
   normalPingTimer: NodeJS.Timeout | null;
+  timeLimitTimer: NodeJS.Timeout | null;
   results: RoomResults | null;
   locationDataPurged: boolean;
   cleanupTimer: NodeJS.Timeout | null;
@@ -399,6 +401,7 @@ function restoreRoomsFromSnapshot(parsed: PersistedRoom[]): number {
       normalPingSnapshot: { lastUpdatedAt: null, markers: [] },
       impostorPingTimer: null,
       normalPingTimer: null,
+      timeLimitTimer: null,
       results: r.results ?? null,
       locationDataPurged: Boolean(r.locationDataPurged),
       cleanupTimer: null,
@@ -532,6 +535,16 @@ function sanitizeSettings(
       1200,
       current.normalPingIntervalSeconds
     ),
+    timeLimitSeconds: (() => {
+      const raw = incoming.timeLimitSeconds;
+      if (raw === undefined || raw === null || (raw as unknown) === '') {
+        return current.timeLimitSeconds;
+      }
+      const num = Number(raw);
+      if (!Number.isFinite(num)) return current.timeLimitSeconds;
+      if (num <= 0) return 0; // No time limit
+      return Math.round(clampNumber(num, 60, 14400, current.timeLimitSeconds || 600));
+    })(),
     boundaryGraceSeconds: clampNumber(
       incoming.boundaryGraceSeconds,
       15,
@@ -767,6 +780,10 @@ function stopRoomTimers(room: GameRoom): void {
     clearInterval(room.normalPingTimer);
     room.normalPingTimer = null;
   }
+  if (room.timeLimitTimer) {
+    clearTimeout(room.timeLimitTimer);
+    room.timeLimitTimer = null;
+  }
   for (const p of room.players.values()) {
     if (p.outOfBoundsTimer) {
       clearTimeout(p.outOfBoundsTimer);
@@ -942,11 +959,63 @@ function refreshNormalPingSnapshot(room: GameRoom): void {
   }
 }
 
+function checkTimeLimit(room: GameRoom): void {
+  if (room.phase !== 'ACTIVE' || room.startedAt === null) return;
+  const limitSeconds = room.settings.timeLimitSeconds;
+  if (!Number.isFinite(limitSeconds) || limitSeconds <= 0) return;
+  if (Date.now() < room.startedAt + limitSeconds * 1000) return;
+
+  let activeNormals = 0;
+  for (const p of room.players.values()) {
+    if (p.role === 'NORMAL' && p.status === 'ACTIVE') activeNormals++;
+  }
+  if (activeNormals > 0) {
+    endGame(
+      room,
+      'NORMAL',
+      `Time limit of ${formatTimeLimitLabel(limitSeconds)} reached. ${activeNormals} surviving Normal Player${
+        activeNormals === 1 ? ' wins' : 's win'
+      }.`
+    );
+  } else {
+    const impostor = room.impostorId ? room.players.get(room.impostorId) : undefined;
+    const name = impostor?.name ?? 'Impostor';
+    endGame(
+      room,
+      'IMPOSTOR',
+      `Time limit of ${formatTimeLimitLabel(limitSeconds)} reached with no active Normal Players left. Impostor ${name} wins.`
+    );
+  }
+}
+
+function scheduleTimeLimitTimer(room: GameRoom): void {
+  if (room.timeLimitTimer) {
+    clearTimeout(room.timeLimitTimer);
+    room.timeLimitTimer = null;
+  }
+  if (room.phase !== 'ACTIVE' || room.startedAt === null) return;
+  const limitSeconds = room.settings.timeLimitSeconds;
+  if (!Number.isFinite(limitSeconds) || limitSeconds <= 0) return;
+  const remainingMs = room.startedAt + limitSeconds * 1000 - Date.now();
+  if (remainingMs <= 0) {
+    checkTimeLimit(room);
+    return;
+  }
+  room.timeLimitTimer = setTimeout(() => {
+    room.timeLimitTimer = null;
+    processDuePings(room);
+  }, remainingMs);
+}
+
 // Timers on serverless platforms can be paused while an instance is frozen
 // (e.g. between WebSocket connections). Re-check the absolute schedule whenever
 // a room message arrives so scheduled pings never get skipped or drift.
 function processDuePings(room: GameRoom): void {
   if (room.phase !== 'ACTIVE' || room.startedAt === null) return;
+  // Round time limit is also evaluated lazily on every message/tick so it still
+  // expires if a serverless instance was briefly frozen.
+  checkTimeLimit(room);
+  if (room.phase !== 'ACTIVE') return;
   const now = Date.now();
   const impostorIntervalMs = Math.max(5, room.settings.impostorPingIntervalSeconds) * 1000;
   const normalIntervalMs = Math.max(5, room.settings.normalPingIntervalSeconds) * 1000;
@@ -991,6 +1060,8 @@ function startPingSchedulers(room: GameRoom): void {
   room.normalPingTimer = setInterval(() => {
     processDuePings(room);
   }, normalMs);
+
+  scheduleTimeLimitTimer(room);
 }
 
 function evaluateAntiSpoofing(
@@ -1238,6 +1309,13 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
   }
 
   if (msg.type === 'ping') {
+    // Use the heartbeat to evaluate lazy tickers (ping schedule + time limit)
+    // even if serverless timers were paused while the instance was frozen.
+    const meta = socketMeta.get(ws);
+    if (meta) {
+      const room = rooms.get(meta.roomCode);
+      if (room && room.phase === 'ACTIVE') processDuePings(room);
+    }
     send(ws, { type: 'pong', serverTime: Date.now() });
     return;
   }
@@ -1303,6 +1381,7 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
       normalPingSnapshot: { lastUpdatedAt: null, markers: [] },
       impostorPingTimer: null,
       normalPingTimer: null,
+      timeLimitTimer: null,
       results: null,
       locationDataPurged: false,
       cleanupTimer: null,
@@ -1586,10 +1665,14 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
         p.chatTimestamps = [];
       }
 
+      const timeLimitLabel =
+        room.settings.timeLimitSeconds > 0
+          ? `Time limit ${formatTimeLimitLabel(room.settings.timeLimitSeconds)}.`
+          : 'No time limit.';
       addNotification(
         room,
         'SYSTEM',
-        `Game started with ${playerList.length} players. No time limit. Stay on ground level.`
+        `Game started with ${playerList.length} players. ${timeLimitLabel} Stay on ground level.`
       );
       startPingSchedulers(room);
       broadcastState(room);

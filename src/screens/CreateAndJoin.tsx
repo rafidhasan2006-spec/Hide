@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Square,
   Target,
+  Timer,
   Trash2,
   Users,
   Wifi,
@@ -23,6 +24,8 @@ import type { GpsPermissionState, GpsReading } from '../lib/useDeviceTelemetry.t
 import {
   DEFAULT_BOUNDARY,
   extractRoomCode,
+  formatIntervalSeconds,
+  formatTimeLimitLabel,
   type GameBoundary,
   type GameSettings,
 } from '../shared/types.ts';
@@ -71,9 +74,88 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
   const [focusTarget, setFocusTarget] = useState<MapFocusTarget | null>(null);
   const [showManualEntry, setShowManualEntry] = useState(false);
   const [coordInput, setCoordInput] = useState('');
+  const [timingDraft, setTimingDraft] = useState(() => {
+    const secondsToMinutesInput = (seconds: number) =>
+      Number.isFinite(seconds) && seconds > 0
+        ? String(Math.round((seconds / 60) * 10) / 10)
+        : '';
+    return {
+      impostorPingMinutes: secondsToMinutesInput(defaultSettings.impostorPingIntervalSeconds) || '2',
+      normalPingMinutes: secondsToMinutesInput(defaultSettings.normalPingIntervalSeconds) || '6',
+      timeLimitMinutes: secondsToMinutesInput(defaultSettings.timeLimitSeconds),
+    };
+  });
   const autoGpsRequestedRef = useRef(false);
   const autoCenteredRef = useRef(false);
   const userAdjustedBoundaryRef = useRef(false);
+
+  const formatMinutesInput = (seconds: number) =>
+    seconds > 0 ? String(Math.round((seconds / 60) * 10) / 10) : '';
+
+  const syncTimingSetting = (
+    key: 'impostorPingMinutes' | 'normalPingMinutes' | 'timeLimitMinutes',
+    raw: string
+  ) => {
+    setTimingDraft((prev) => ({ ...prev, [key]: raw }));
+    const cleaned = raw.replace(',', '.').trim();
+    const num = cleaned === '' ? NaN : Number(cleaned);
+
+    if (key === 'timeLimitMinutes') {
+      if (cleaned === '' || !Number.isFinite(num) || num <= 0) {
+        setSettings((s) => ({ ...s, timeLimitSeconds: 0 }));
+        return;
+      }
+      const minutes = Math.min(240, Math.max(1, num));
+      setSettings((s) => ({
+        ...s,
+        timeLimitSeconds: Math.round(minutes * 60),
+      }));
+      return;
+    }
+
+    const isImpostor = key === 'impostorPingMinutes';
+    const fallback = isImpostor ? 2 : 6;
+    const min = isImpostor ? 1 : 2;
+    const max = isImpostor ? 10 : 20;
+    const minutes = Number.isFinite(num) ? Math.min(max, Math.max(min, num)) : fallback;
+    setSettings((s) => ({
+      ...s,
+      ...(isImpostor
+        ? { impostorPingIntervalSeconds: Math.round(minutes * 60) }
+        : { normalPingIntervalSeconds: Math.round(minutes * 60) }),
+    }));
+  };
+
+  const normalizeTimingOnBlur = (
+    key: 'impostorPingMinutes' | 'normalPingMinutes' | 'timeLimitMinutes'
+  ) => {
+    setTimingDraft((prev) => {
+      const cleaned = prev[key].replace(',', '.').trim();
+      const num = cleaned === '' ? NaN : Number(cleaned);
+      if (key === 'timeLimitMinutes') {
+        const seconds =
+          cleaned === '' || !Number.isFinite(num) || num <= 0
+            ? 0
+            : Math.round(Math.min(240, Math.max(1, num)) * 60);
+        return { ...prev, [key]: formatMinutesInput(seconds) };
+      }
+      const isImpostor = key === 'impostorPingMinutes';
+      const fallback = isImpostor ? 2 : 6;
+      const min = isImpostor ? 1 : 2;
+      const max = isImpostor ? 10 : 20;
+      const minutes = Number.isFinite(num) ? Math.min(max, Math.max(min, num)) : fallback;
+      return { ...prev, [key]: formatMinutesInput(Math.round(minutes * 60)) };
+    });
+  };
+
+  const setTimeLimitPreset = (minutes: number | null) => {
+    const next = minutes === null ? '' : String(minutes);
+    setTimingDraft((prev) => ({ ...prev, timeLimitMinutes: next }));
+    setSettings((s) => ({
+      ...s,
+      timeLimitSeconds: minutes === null ? 0 : minutes * 60,
+    }));
+  };
 
   const focusOn = (lat: number, lng: number, zoom = 18) => {
     setFocusTarget({ lat, lng, zoom, key: Date.now() });
@@ -215,25 +297,25 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-[#0B0E11]">
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-8">
+      <header className="safe-top sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-8">
           <button
             type="button"
             onClick={() => {
               onToggleLivePreview(false);
               onBack();
             }}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-sm text-[#9BA7B4] transition hover:text-white"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-sm text-[#9BA7B4] transition hover:text-white sm:gap-2 sm:px-2"
           >
             <ArrowLeft className="h-4 w-4" />
             Back
           </button>
-          <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#10B981]/30 bg-[#10B981]/10">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#10B981]/30 bg-[#10B981]/10 min-[360px]:flex">
               <Target className="h-4 w-4 text-[#10B981]" />
             </span>
             <div className="min-w-0 leading-tight">
-              <h1 className="truncate font-display text-lg font-bold tracking-wide text-white sm:text-xl">
+              <h1 className="truncate font-display text-base font-bold tracking-wide text-white sm:text-xl">
                 Host a Match
               </h1>
               <p className="hidden text-[10px] font-medium tracking-[0.14em] text-[#6E7B8A] sm:block">
@@ -249,7 +331,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
 
       <form
         onSubmit={handleSubmit}
-        className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-6 px-4 py-6 sm:px-8 lg:grid-cols-12"
+        className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-1 gap-5 px-4 py-5 sm:gap-6 sm:px-8 sm:py-6 lg:grid-cols-12"
       >
         {/* Map Column */}
         <section className="flex flex-col gap-3 lg:col-span-7">
@@ -271,7 +353,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setBoundary((b) => ({ ...b, shape: 'CIRCLE' }))}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:min-h-[34px] ${
                   boundary.shape === 'CIRCLE'
                     ? 'bg-[#10B981] text-[#0B0E11]'
                     : 'text-[#9BA7B4] hover:text-white'
@@ -283,7 +365,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setBoundary((b) => ({ ...b, shape: 'POLYGON' }))}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition sm:min-h-[34px] ${
                   boundary.shape === 'POLYGON'
                     ? 'bg-[#10B981] text-[#0B0E11]'
                     : 'text-[#9BA7B4] hover:text-white'
@@ -305,19 +387,19 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
             }}
             focusTarget={focusTarget}
             onRequestGps={handleAddLiveLocation}
-            className="h-[340px] sm:h-[420px] lg:h-[500px] lg:min-h-[440px]"
+            className="h-[300px] min-[380px]:h-[340px] sm:h-[420px] lg:h-[500px] lg:min-h-[440px]"
           />
 
           {/* Add Live Location Controls */}
-          <div className="rounded-2xl border border-white/10 bg-[#141920] p-4 space-y-3">
+          <div className="space-y-3 rounded-2xl border border-white/10 bg-[#141920] p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleAddLiveLocation}
                 disabled={isLocating}
-                className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#38BDF8] px-4 text-xs font-semibold text-[#0B0E11] transition hover:bg-[#56C9FA] active:scale-[0.98] disabled:opacity-60 whitespace-nowrap"
+                className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#38BDF8] px-3 text-xs font-semibold text-[#0B0E11] transition hover:bg-[#56C9FA] active:scale-[0.98] disabled:opacity-60 whitespace-nowrap sm:px-4"
               >
-                <MapPinPlus className="h-4 w-4" />
+                <MapPinPlus className="h-4 w-4 shrink-0" />
                 {isLocating
                   ? 'Getting Live GPS...'
                   : boundary.shape === 'POLYGON'
@@ -328,7 +410,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               <button
                 type="button"
                 onClick={handleToggleLiveTracking}
-                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium transition whitespace-nowrap ${
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition whitespace-nowrap ${
                   livePreview
                     ? 'border-[#10B981]/50 bg-[#10B981]/15 text-[#10B981]'
                     : 'border-white/12 bg-[#0B0E11] text-[#E6EDF3] hover:bg-white/5'
@@ -341,7 +423,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               <button
                 type="button"
                 onClick={() => setShowManualEntry((v) => !v)}
-                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-[#0B0E11] px-3.5 text-xs font-medium text-[#CBD5E1] transition hover:bg-white/5 whitespace-nowrap"
+                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-[#0B0E11] px-3 text-xs font-medium text-[#CBD5E1] transition hover:bg-white/5 whitespace-nowrap"
               >
                 <LocateFixed className="h-3.5 w-3.5" />
                 Coordinates
@@ -352,15 +434,17 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               <div className="flex flex-col gap-2 rounded-xl border border-white/[0.08] bg-[#0B0E11] p-3 sm:flex-row">
                 <input
                   type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
                   value={coordInput}
                   onChange={(e) => setCoordInput(e.target.value)}
                   placeholder="Paste lat, lng (e.g. 23.8103, 90.4125)"
-                  className="min-h-[40px] flex-1 rounded-lg border border-white/12 bg-[#141920] px-3 font-mono-tabular text-xs text-white placeholder-[#5C6875] focus:border-[#38BDF8] focus:outline-none"
+                  className="min-h-[44px] flex-1 rounded-lg border border-white/12 bg-[#141920] px-3 font-mono-tabular text-base text-white placeholder-[#5C6875] focus:border-[#38BDF8] focus:outline-none sm:text-xs"
                 />
                 <button
                   type="button"
                   onClick={handleApplyManualCoords}
-                  className="min-h-[40px] rounded-lg bg-[#10B981] px-4 text-xs font-semibold text-[#0B0E11] hover:bg-[#16CC90] whitespace-nowrap"
+                  className="min-h-[44px] rounded-lg bg-[#10B981] px-4 text-xs font-semibold text-[#0B0E11] hover:bg-[#16CC90] whitespace-nowrap"
                 >
                   Add Location
                 </button>
@@ -406,7 +490,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                           userAdjustedBoundaryRef.current = true;
                           setBoundary((b) => ({ ...b, radiusMeters: radius }));
                         }}
-                        className={`min-h-[26px] rounded-md border px-2 text-[11px] font-medium transition ${
+                        className={`min-h-[44px] rounded-md border px-3 text-[11px] font-medium transition sm:min-h-[36px] sm:px-2.5 ${
                           boundary.radiusMeters === radius
                             ? 'border-[#10B981]/45 bg-[#10B981]/12 text-[#10B981]'
                             : 'border-white/10 bg-[#0B0E11] text-[#9BA7B4] hover:text-white'
@@ -479,10 +563,11 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                   id="host-name"
                   type="text"
                   maxLength={24}
+                  autoComplete="nickname"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Rahim"
-                  className="mt-1.5 min-h-[46px] w-full rounded-xl border border-white/12 bg-[#0B0E11] px-3.5 text-sm text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none"
+                  className="mt-1.5 min-h-[48px] w-full rounded-xl border border-white/12 bg-[#0B0E11] px-3.5 text-base text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none sm:text-sm"
                 />
               </div>
 
@@ -497,7 +582,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                   value={boundary.label}
                   onChange={(e) => setBoundary((b) => ({ ...b, label: e.target.value }))}
                   placeholder="e.g. East Field Park"
-                  className="mt-1.5 min-h-[46px] w-full rounded-xl border border-white/12 bg-[#0B0E11] px-3.5 text-sm text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none"
+                  className="mt-1.5 min-h-[48px] w-full rounded-xl border border-white/12 bg-[#0B0E11] px-3.5 text-base text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none sm:text-sm"
                 />
               </div>
             </div>
@@ -513,6 +598,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                 <div className="mt-1 flex items-center gap-2">
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={5}
                     max={30}
                     value={settings.captureRadiusMeters}
@@ -522,7 +608,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                         captureRadiusMeters: Math.max(5, Math.min(30, Number(e.target.value) || 10)),
                       }))
                     }
-                    className="min-h-[40px] w-full rounded-lg border border-white/12 bg-[#0B0E11] px-3 font-mono-tabular text-sm text-white focus:border-[#10B981] focus:outline-none"
+                    className="min-h-[46px] w-full rounded-lg border border-white/12 bg-[#0B0E11] px-3 font-mono-tabular text-base text-white focus:border-[#10B981] focus:outline-none sm:text-sm"
                   />
                   <span className="text-[#9BA7B4]">m</span>
                 </div>
@@ -532,6 +618,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                 <div className="mt-1 flex items-center gap-2">
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={10}
                     max={50}
                     value={settings.maxCaptureAccuracyMeters}
@@ -544,7 +631,7 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
                         ),
                       }))
                     }
-                    className="min-h-[40px] w-full rounded-lg border border-white/12 bg-[#0B0E11] px-3 font-mono-tabular text-sm text-white focus:border-[#10B981] focus:outline-none"
+                    className="min-h-[46px] w-full rounded-lg border border-white/12 bg-[#0B0E11] px-3 font-mono-tabular text-base text-white focus:border-[#10B981] focus:outline-none sm:text-sm"
                   />
                   <span className="text-[#9BA7B4]">m</span>
                 </div>
@@ -552,28 +639,136 @@ export const CreateGameScreen: React.FC<CreateGameScreenProps> = ({
               </div>
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-4 text-center text-[10px] text-[#9BA7B4]">
-              <div className="rounded-lg border border-white/[0.06] bg-[#0B0E11] px-2 py-2">
-                <Radar className="mx-auto h-3.5 w-3.5 text-[#38BDF8]" />
-                <div className="mt-1 font-mono-tabular text-sm font-semibold text-white">
-                  {Math.round(settings.impostorPingIntervalSeconds / 60)} min
-                </div>
-                Impostor pings
+            <div className="mt-4 border-t border-white/[0.08] pt-4">
+              <div className="flex items-center gap-2">
+                <Timer className="h-3.5 w-3.5 text-[#F59E0B]" />
+                <span className="text-xs font-semibold text-white">
+                  Ping intervals &amp; round time limit
+                </span>
+                <span className="ml-auto hidden text-[10px] text-[#6E7B8A] min-[380px]:inline">
+                  Type exact values
+                </span>
               </div>
-              <div className="rounded-lg border border-white/[0.06] bg-[#0B0E11] px-2 py-2">
-                <Radar className="mx-auto h-3.5 w-3.5 text-[#F59E0B]" />
-                <div className="mt-1 font-mono-tabular text-sm font-semibold text-white">
-                  {Math.round(settings.normalPingIntervalSeconds / 60)} min
-                </div>
-                Normal pings
+
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                <label className="block min-w-0 rounded-xl border border-white/[0.07] bg-[#0B0E11] px-2.5 py-2">
+                  <span className="block text-[10px] leading-tight font-medium text-[#9BA7B4]">
+                    Impostor pings
+                  </span>
+                  <span className="relative mt-1.5 block">
+                    <input
+                      id="impostor-ping-input"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={timingDraft.impostorPingMinutes}
+                      onChange={(e) => syncTimingSetting('impostorPingMinutes', e.target.value)}
+                      onBlur={() => normalizeTimingOnBlur('impostorPingMinutes')}
+                      aria-label="Impostor ping interval in minutes (1 to 10)"
+                      className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#141920] pr-8 pl-2.5 font-mono-tabular text-base text-white focus:border-[#EF4444] focus:outline-none sm:text-sm"
+                    />
+                    <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[10px] text-[#6E7B8A]">
+                      min
+                    </span>
+                  </span>
+                  <span className="mt-1 block text-[9px] leading-tight text-[#6E7B8A]">
+                    1–10 min
+                  </span>
+                </label>
+
+                <label className="block min-w-0 rounded-xl border border-white/[0.07] bg-[#0B0E11] px-2.5 py-2">
+                  <span className="block text-[10px] leading-tight font-medium text-[#9BA7B4]">
+                    Normal pings
+                  </span>
+                  <span className="relative mt-1.5 block">
+                    <input
+                      id="normal-ping-input"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={timingDraft.normalPingMinutes}
+                      onChange={(e) => syncTimingSetting('normalPingMinutes', e.target.value)}
+                      onBlur={() => normalizeTimingOnBlur('normalPingMinutes')}
+                      aria-label="Normal player ping interval in minutes (2 to 20)"
+                      className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#141920] pr-8 pl-2.5 font-mono-tabular text-base text-white focus:border-[#F59E0B] focus:outline-none sm:text-sm"
+                    />
+                    <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[10px] text-[#6E7B8A]">
+                      min
+                    </span>
+                  </span>
+                  <span className="mt-1 block text-[9px] leading-tight text-[#6E7B8A]">
+                    2–20 min
+                  </span>
+                </label>
+
+                <label className="block min-w-0 rounded-xl border border-white/[0.07] bg-[#0B0E11] px-2.5 py-2">
+                  <span className="block text-[10px] leading-tight font-medium text-[#9BA7B4]">
+                    Time limit
+                  </span>
+                  <span className="relative mt-1.5 block">
+                    <input
+                      id="time-limit-input"
+                      type="text"
+                      inputMode="decimal"
+                      autoComplete="off"
+                      placeholder="None"
+                      value={timingDraft.timeLimitMinutes}
+                      onChange={(e) => syncTimingSetting('timeLimitMinutes', e.target.value)}
+                      onBlur={() => normalizeTimingOnBlur('timeLimitMinutes')}
+                      aria-label="Round time limit in minutes (blank for no limit)"
+                      className="min-h-[44px] w-full rounded-lg border border-white/12 bg-[#141920] pr-8 pl-2.5 font-mono-tabular text-base text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none sm:text-sm"
+                    />
+                    <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[10px] text-[#6E7B8A]">
+                      min
+                    </span>
+                  </span>
+                  <span className="mt-1 block text-[9px] leading-tight text-[#6E7B8A]">
+                    1–240 · blank none
+                  </span>
+                </label>
               </div>
-              <div className="rounded-lg border border-white/[0.06] bg-[#0B0E11] px-2 py-2">
-                <Users className="mx-auto h-3.5 w-3.5 text-[#10B981]" />
-                <div className="mt-1 font-mono-tabular text-sm font-semibold text-white">
-                  None
-                </div>
-                Time limit
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                <span className="mr-0.5 text-[10px] font-medium tracking-wider text-[#6E7B8A] uppercase">
+                  Limit presets
+                </span>
+                {([null, 10, 15, 20, 30] as Array<number | null>).map((preset) => {
+                  const active =
+                    preset === null
+                      ? settings.timeLimitSeconds === 0
+                      : settings.timeLimitSeconds === preset * 60;
+                  return (
+                    <button
+                      key={preset === null ? 'none' : preset}
+                      type="button"
+                      onClick={() => setTimeLimitPreset(preset)}
+                      className={`min-h-[44px] rounded-lg border px-3 text-[11px] font-medium transition sm:min-h-[34px] sm:px-2.5 ${
+                        active
+                          ? 'border-[#10B981]/45 bg-[#10B981]/12 text-[#10B981]'
+                          : 'border-white/10 bg-[#0B0E11] text-[#9BA7B4] hover:text-white'
+                      }`}
+                    >
+                      {preset === null ? 'No limit' : `${preset}m`}
+                    </button>
+                  );
+                })}
               </div>
+
+              <p className="mt-2.5 text-[11px] leading-relaxed text-[#9BA7B4]">
+                Targets refresh for the Impostor every{' '}
+                <strong className="text-white">
+                  {formatIntervalSeconds(settings.impostorPingIntervalSeconds)}
+                </strong>
+                ; Normal Players see the Impostor every{' '}
+                <strong className="text-white">
+                  {formatIntervalSeconds(settings.normalPingIntervalSeconds)}
+                </strong>
+                . Round limit:{' '}
+                <strong className="text-white">
+                  {formatTimeLimitLabel(settings.timeLimitSeconds)}
+                </strong>
+                .
+              </p>
             </div>
           </div>
 
@@ -765,22 +960,22 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
 
   return (
     <div className="flex min-h-dvh w-full flex-col bg-[#0B0E11]">
-      <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4 sm:px-8">
+      <header className="safe-top sticky top-0 z-30 border-b border-white/[0.07] bg-[#0B0E11]/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-8">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg px-2 text-sm text-[#9BA7B4] transition hover:text-white"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-sm text-[#9BA7B4] transition hover:text-white sm:gap-2 sm:px-2"
           >
             <ArrowLeft className="h-4 w-4" />
             Back
           </button>
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <span className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#38BDF8]/30 bg-[#38BDF8]/10 min-[360px]:flex">
               <LogIn className="h-4 w-4 text-[#38BDF8]" />
             </span>
-            <div className="leading-tight">
-              <h1 className="font-display text-lg font-bold tracking-wide text-white sm:text-xl">
+            <div className="min-w-0 leading-tight">
+              <h1 className="truncate font-display text-base font-bold tracking-wide text-white sm:text-xl">
                 Join Game
               </h1>
               <p className="hidden text-[10px] font-medium tracking-[0.14em] text-[#6E7B8A] sm:block">
@@ -788,28 +983,28 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
               </p>
             </div>
           </div>
-          <span className="hidden w-16 sm:block" />
+          <span className="hidden w-16 shrink-0 sm:block" />
         </div>
       </header>
 
-      <main className="relative mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-5 py-10">
+      <main className="safe-bottom relative mx-auto flex w-full max-w-lg flex-1 flex-col justify-center px-4 py-6 sm:px-5 sm:py-10">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[300px] bg-[radial-gradient(ellipse_at_top,rgba(56,189,248,0.12),transparent_65%)]"
         />
         <form
           onSubmit={handleSubmit}
-          className="relative rounded-3xl border border-white/10 bg-[#141920] p-6 shadow-2xl shadow-black/30 sm:p-8"
+          className="relative rounded-2xl border border-white/10 bg-[#141920] p-4 shadow-2xl shadow-black/30 sm:rounded-3xl sm:p-8"
         >
           <div className="flex items-center gap-3">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#38BDF8]/25 bg-[#38BDF8]/10">
               <Users className="h-5 w-5 text-[#38BDF8]" />
             </span>
-            <div>
-              <h2 className="font-display text-2xl font-bold tracking-wide text-white sm:text-3xl">
+            <div className="min-w-0">
+              <h2 className="font-display text-xl font-bold tracking-wide text-white sm:text-3xl">
                 Enter room details
               </h2>
-              <p className="mt-0.5 text-xs leading-relaxed text-[#9BA7B4]">
+              <p className="mt-0.5 text-[11px] leading-relaxed text-[#9BA7B4] sm:text-xs">
                 Use the 6-character Room Code or paste the full invite link from the Host.
               </p>
             </div>
@@ -827,7 +1022,7 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Nadia"
-                className="mt-1.5 min-h-[48px] w-full rounded-xl border border-white/12 bg-[#0B0E11] px-4 text-sm text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none"
+                className="mt-1.5 min-h-[48px] w-full rounded-xl border border-white/12 bg-[#0B0E11] px-4 text-base text-white placeholder-[#5C6875] focus:border-[#10B981] focus:outline-none sm:text-sm"
               />
             </div>
 
@@ -851,7 +1046,7 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
                   }
                 }}
                 placeholder="AB12CD"
-                className="mt-1.5 min-h-[54px] w-full rounded-xl border border-white/12 bg-[#0B0E11] px-4 text-center font-mono-tabular text-2xl font-semibold tracking-[0.28em] text-white placeholder-[#3D4752] focus:border-[#10B981] focus:outline-none"
+                className="mt-1.5 min-h-[54px] w-full rounded-xl border border-white/12 bg-[#0B0E11] px-3 text-center font-mono-tabular text-xl font-semibold tracking-[0.2em] text-white placeholder-[#3D4752] focus:border-[#10B981] focus:outline-none sm:px-4 sm:text-2xl sm:tracking-[0.28em]"
               />
               {roomCheck.status !== 'idle' && (
                 <p
@@ -879,9 +1074,9 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
           </div>
 
           {/* Transparent Location Permission & Live Location Readiness */}
-          <div className="mt-6 rounded-xl border border-white/[0.08] bg-[#0B0E11] p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
+          <div className="mt-5 rounded-xl border border-white/[0.08] bg-[#0B0E11] p-3.5 sm:mt-6 sm:p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
                 <div className="text-xs font-semibold text-white">Live GPS location</div>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-[#9BA7B4]">
                   Used only during an active game to verify boundaries, captures, and scheduled
@@ -892,15 +1087,15 @@ export const JoinGameScreen: React.FC<JoinGameScreenProps> = ({
                 type="button"
                 onClick={onRequestGps}
                 disabled={isLocating}
-                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-white/12 px-3 text-xs font-medium text-[#38BDF8] hover:bg-white/5 disabled:opacity-60 whitespace-nowrap"
+                className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-lg border border-white/12 px-3 text-xs font-medium text-[#38BDF8] hover:bg-white/5 disabled:opacity-60 whitespace-nowrap sm:w-auto"
               >
                 <MapPinPlus className="h-3.5 w-3.5" />
                 {isLocating ? 'Locating' : gpsStatus === 'granted' ? 'Refresh' : 'Add Live'}
               </button>
             </div>
             {gpsStatus === 'granted' && gpsReading && (
-              <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#10B981]/20 bg-[#10B981]/[0.07] px-2.5 py-1.5 font-mono-tabular text-[11px] text-[#10B981]">
-                <Target className="h-3 w-3" />
+              <p className="mt-2 inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-[#10B981]/20 bg-[#10B981]/[0.07] px-2.5 py-1.5 font-mono-tabular text-[11px] break-words text-[#10B981]">
+                <Target className="h-3 w-3 shrink-0" />
                 Ready · {gpsReading.lat.toFixed(5)}, {gpsReading.lng.toFixed(5)} (±
                 {Math.round(gpsReading.accuracy)}m)
               </p>
