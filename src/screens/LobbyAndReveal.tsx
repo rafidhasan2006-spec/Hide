@@ -786,10 +786,10 @@ export const RoleRevealScreen: React.FC<RoleRevealScreenProps> = ({
           <p>
             <strong className="text-white">Location updates:</strong>{' '}
             {isImpostor
-              ? `Approximate positions of active players refresh every ${formatIntervalSeconds(
+              ? `Your own marker shows live in red. Normal Player targets refresh only on scheduled pings every ${formatIntervalSeconds(
                   impostorPingSeconds
                 )}.`
-              : `Impostor approximate position refreshes every ${formatIntervalSeconds(
+              : `You and fellow Normal Players see each other live in green all the time. The Impostor's approximate position refreshes every ${formatIntervalSeconds(
                   normalPingSeconds
                 )}.`}
           </p>

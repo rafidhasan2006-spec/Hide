@@ -427,10 +427,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <div className="flex items-start gap-3">
                   <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-[#38BDF8]" />
                   <div>
-                    <div className="text-xs font-semibold text-white">Scheduled pings only</div>
+                    <div className="text-xs font-semibold text-white">Live Normal team radar</div>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-[#9BA7B4]">
-                      Targets refresh on the Host&apos;s ping intervals, with an optional round time
-                      limit.
+                      Normal Players see each other live in green. The Impostor sees their own red
+                      marker, with target pings only on schedule.
                     </p>
                   </div>
                 </div>

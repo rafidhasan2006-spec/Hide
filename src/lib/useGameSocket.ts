@@ -145,6 +145,19 @@ export function useGameSocket(options: UseGameSocketOptions = {}) {
             setChatMessages([]);
           }
           break;
+        case 'team:locations':
+          setRoomState((prev) => {
+            if (
+              !prev ||
+              prev.phase !== 'ACTIVE' ||
+              prev.self.role !== 'NORMAL' ||
+              prev.self.status !== 'ACTIVE'
+            ) {
+              return prev;
+            }
+            return { ...prev, teamLocations: msg.markers };
+          });
+          break;
         case 'chat:history':
           if (Array.isArray(msg.messages)) {
             setChatMessages(msg.messages.slice(-100));

@@ -59,6 +59,17 @@ export interface PublicPingMarker {
   timestamp: number;
 }
 
+// Live position shared only among active Normal Players on the same team.
+// Never sent to the Impostor.
+export interface TeamLocationMarker {
+  playerId: string;
+  playerName: string;
+  lat: number;
+  lng: number;
+  accuracy: number;
+  timestamp: number;
+}
+
 export interface PlayerPublicInfo {
   id: string;
   name: string;
@@ -150,6 +161,8 @@ export interface RoomStatePayload {
     lastUpdatedAt: number | null;
     markers: PublicPingMarker[];
   };
+  // Live positions of other active Normal teammates (Normal viewers only).
+  teamLocations: TeamLocationMarker[];
   results: RoomResults | null;
   locationDataPurged: boolean;
 }
@@ -402,6 +415,10 @@ export type ServerMessage =
   | {
       type: 'state:sync';
       state: RoomStatePayload;
+    }
+  | {
+      type: 'team:locations';
+      markers: TeamLocationMarker[];
     }
   | {
       type: 'notification';

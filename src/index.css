@@ -133,6 +133,16 @@
   display: none;
 }
 
+.leaflet-tooltip.sector-tooltip-normal {
+  color: #6ee7b7 !important;
+  border-color: rgba(16, 185, 129, 0.45) !important;
+}
+
+.leaflet-tooltip.sector-tooltip-impostor {
+  color: #fca5a5 !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

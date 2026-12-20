@@ -30,6 +30,7 @@ import {
   type RoomResults,
   type RoomStatePayload,
   type ServerMessage,
+  type TeamLocationMarker,
   type WinnerTeam,
 } from './src/shared/types.ts';
 
@@ -676,6 +677,45 @@ function computeCounts(room: GameRoom) {
   };
 }
 
+function buildTeamLocationsFor(room: GameRoom, viewer: ServerPlayer): TeamLocationMarker[] {
+  // Private Normal-Player team locations: only active Normal viewers can see
+  // active Normal teammates, and the Impostor never receives any entry.
+  if (room.phase !== 'ACTIVE' || viewer.role !== 'NORMAL' || viewer.status !== 'ACTIVE') {
+    return [];
+  }
+  const markers: TeamLocationMarker[] = [];
+  for (const p of room.players.values()) {
+    if (p.id === viewer.id) continue;
+    if (p.role !== 'NORMAL' || p.status !== 'ACTIVE' || !p.lastLocation) continue;
+    markers.push({
+      playerId: p.id,
+      playerName: p.name,
+      lat: p.lastLocation.lat,
+      lng: p.lastLocation.lng,
+      accuracy: Number.isFinite(p.lastLocation.accuracy) ? p.lastLocation.accuracy : 15,
+      timestamp: p.lastLocation.timestamp,
+    });
+  }
+  return markers;
+}
+
+function broadcastTeamLocations(room: GameRoom): void {
+  if (room.phase !== 'ACTIVE') return;
+  const activeNormals: ServerPlayer[] = [];
+  for (const p of room.players.values()) {
+    if (p.role === 'NORMAL' && p.status === 'ACTIVE' && p.ws !== null) {
+      activeNormals.push(p);
+    }
+  }
+  if (activeNormals.length < 2) return;
+  for (const viewer of activeNormals) {
+    send(viewer.ws, {
+      type: 'team:locations',
+      markers: buildTeamLocationsFor(room, viewer),
+    });
+  }
+}
+
 function buildStateForPlayer(room: GameRoom, viewer: ServerPlayer): RoomStatePayload {
   const revealAllRoles = room.phase === 'ENDED';
   const players: PlayerPublicInfo[] = Array.from(room.players.values()).map((p) => {
@@ -702,8 +742,9 @@ function buildStateForPlayer(room: GameRoom, viewer: ServerPlayer): RoomStatePay
   });
 
   // Strict location visibility isolation:
-  // Impostor sees Normal Players strictly from impostorPingSnapshot (every 2 min)
-  // Normal Players see Impostor strictly from normalPingSnapshot (every 6 min)
+  // Impostor sees Normal Players strictly from impostorPingSnapshot (scheduled pings)
+  // Normal Players see Impostor strictly from normalPingSnapshot (scheduled pings)
+  // Active Normal Players additionally share live locations only with each other.
   let pingInfo: RoomStatePayload['pings'] = {
     intervalSeconds:
       viewer.role === 'IMPOSTOR'
@@ -756,6 +797,7 @@ function buildStateForPlayer(room: GameRoom, viewer: ServerPlayer): RoomStatePay
       spoofFlagReason: viewer.spoofFlagReason,
     },
     pings: pingInfo,
+    teamLocations: buildTeamLocationsFor(room, viewer),
     results: room.results,
     locationDataPurged: room.locationDataPurged,
   };
@@ -1753,6 +1795,10 @@ async function handleMessage(ws: WebSocket, rawData: string): Promise<void> {
       evaluateBoundary(room, player, incoming);
       evaluateCaptures(room);
       processDuePings(room);
+      // Share active Normal Players' live positions with their Normal teammates only.
+      if (room.phase === 'ACTIVE' && player.role === 'NORMAL') {
+        broadcastTeamLocations(room);
+      }
 
       // Keep Player Status screen's GPS accuracy indicator fresh without broadcasting coordinates
       const nowMs = Date.now();

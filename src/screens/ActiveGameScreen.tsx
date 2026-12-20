@@ -165,6 +165,7 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
 
   const isImpostor = state.self.role === 'IMPOSTOR';
   const isEliminated = state.self.status !== 'ACTIVE';
+  const teamLocations = state.teamLocations ?? [];
   const pingIntervalLabel = formatIntervalSeconds(state.pings.intervalSeconds);
   const timeLimitSeconds = state.settings.timeLimitSeconds;
   const hasTimeLimit = timeLimitSeconds > 0 && state.startedAt !== null;
@@ -485,8 +486,8 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                     </h1>
                     <p className="mt-1.5 max-w-lg text-xs leading-relaxed text-[#9BA7B4]">
                       {isImpostor
-                        ? `Normal Player positions refresh every ${pingIntervalLabel}. Use each ping to close distance — captures verify within ${state.settings.captureRadiusMeters}m at GPS accuracy ±${state.settings.maxCaptureAccuracyMeters}m or better.`
-                        : `The Impostor's approximate position refreshes every ${pingIntervalLabel}. Stay inside ${state.boundary.label} and keep moving between pings.`}
+                        ? `Your red marker shows your own live position. Normal Player positions refresh every ${pingIntervalLabel} — captures verify within ${state.settings.captureRadiusMeters}m at GPS accuracy ±${state.settings.maxCaptureAccuracyMeters}m or better.`
+                        : `You and fellow Normal Players appear as live green markers all the time. The Impostor's approximate position refreshes every ${pingIntervalLabel}. Stay inside ${state.boundary.label} and keep moving between pings.`}
                     </p>
                   </div>
 
@@ -608,6 +609,8 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                 boundary={state.boundary}
                 ownLocation={ownLocation}
                 pings={state.pings.markers}
+                viewerRole={state.self.role}
+                allyLocations={teamLocations}
                 focusTarget={focusTarget}
                 refreshKey={tab}
                 onRequestGps={handleUpdateLiveLocation}
@@ -621,17 +624,42 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
                         <span className="relative flex h-2 w-2">
-                          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10B981] opacity-60" />
-                          <span className="relative inline-flex h-2 w-2 rounded-full bg-[#10B981]" />
+                          <span
+                            className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-60 ${
+                              isImpostor ? 'bg-[#EF4444]' : 'bg-[#10B981]'
+                            }`}
+                          />
+                          <span
+                            className={`relative inline-flex h-2 w-2 rounded-full ${
+                              isImpostor ? 'bg-[#EF4444]' : 'bg-[#10B981]'
+                            }`}
+                          />
                         </span>
                         Your live location
-                        <span className="rounded-full border border-[#10B981]/25 bg-[#10B981]/10 px-1.5 py-0.5 text-[9px] font-semibold tracking-wider text-[#10B981]">
+                        <span
+                          className={`rounded-full border px-1.5 py-0.5 text-[9px] font-semibold tracking-wider ${
+                            isImpostor
+                              ? 'border-[#EF4444]/25 bg-[#EF4444]/10 text-[#F87171]'
+                              : 'border-[#10B981]/25 bg-[#10B981]/10 text-[#10B981]'
+                          }`}
+                        >
                           STREAMING
                         </span>
                       </div>
                       <p className="mt-1 text-[10px] text-[#6E7B8A]">
                         Sent to the server every 2 seconds while the match is active
                       </p>
+                      {isImpostor ? (
+                        <p className="mt-1 text-[10px] leading-relaxed text-[#9BA7B4]">
+                          Your own marker is red on the map. Normal Player positions stay hidden
+                          until each scheduled target ping.
+                        </p>
+                      ) : (
+                        <p className="mt-1 text-[10px] leading-relaxed text-[#9BA7B4]">
+                          Green markers show you and your Normal teammates live on the map all the
+                          time — the Impostor cannot see them.
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -685,6 +713,29 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
                       Waiting for your first GPS fix. Tap Update Live Location to fetch and share
                       your current position with the game server.
                     </p>
+                  )}
+
+                  {!isImpostor && state.self.status === 'ACTIVE' && (
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                      <span className="mr-1 text-[10px] font-medium tracking-wider text-[#6E7B8A] uppercase">
+                        Normal team live
+                      </span>
+                      {teamLocations.length === 0 ? (
+                        <span className="text-[11px] text-[#9BA7B4]">
+                          No active teammate fix yet
+                        </span>
+                      ) : (
+                        teamLocations.map((mate) => (
+                          <span
+                            key={mate.playerId}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#10B981]/25 bg-[#10B981]/10 px-2 py-1 text-[10px] font-medium text-[#6EE7B7]"
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                            {mate.playerName}
+                          </span>
+                        ))
+                      )}
+                    </div>
                   )}
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9BA7B4]">
@@ -1003,6 +1054,8 @@ export const ActiveGameScreen: React.FC<ActiveGameScreenProps> = ({
               boundary={state.boundary}
               ownLocation={ownLocation}
               pings={state.pings.markers}
+              viewerRole={state.self.role}
+              allyLocations={teamLocations}
               focusTarget={focusTarget}
               refreshKey={tab}
               onRequestGps={handleUpdateLiveLocation}

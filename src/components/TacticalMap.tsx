@@ -5,7 +5,9 @@ import {
   formatClockTime,
   type GameBoundary,
   type LatLng,
+  type PlayerRole,
   type PublicPingMarker,
+  type TeamLocationMarker,
 } from '../shared/types.ts';
 import type { GpsReading } from '../lib/useDeviceTelemetry.ts';
 
@@ -20,6 +22,10 @@ interface TacticalMapProps {
   boundary: GameBoundary;
   ownLocation?: GpsReading | null;
   pings?: PublicPingMarker[];
+  // Active match role controls the viewer's own marker color and teammate visibility:
+  // Normal = green (own + Normal teammates), Impostor = red (own only).
+  viewerRole?: PlayerRole | null;
+  allyLocations?: TeamLocationMarker[];
   editable?: boolean;
   onChangeBoundary?: (next: GameBoundary) => void;
   focusTarget?: MapFocusTarget | null;
@@ -41,6 +47,8 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   boundary,
   ownLocation,
   pings = [],
+  viewerRole = null,
+  allyLocations = [],
   editable = false,
   onChangeBoundary,
   focusTarget = null,
@@ -52,8 +60,11 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const boundaryLayerRef = useRef<L.LayerGroup | null>(null);
+  const allyLayerRef = useRef<L.LayerGroup | null>(null);
   const pingLayerRef = useRef<L.LayerGroup | null>(null);
   const selfLayerRef = useRef<L.LayerGroup | null>(null);
+  const ownMarkerColor =
+    viewerRole === 'IMPOSTOR' ? '#EF4444' : viewerRole === 'NORMAL' ? '#10B981' : '#38BDF8';
   const hasCenteredOnceRef = useRef(false);
   const hadOwnLocationRef = useRef(false);
   const followSelfRef = useRef(true);
@@ -181,6 +192,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     applyProvider(0);
 
     boundaryLayerRef.current = L.layerGroup().addTo(map);
+    allyLayerRef.current = L.layerGroup().addTo(map);
     pingLayerRef.current = L.layerGroup().addTo(map);
     selfLayerRef.current = L.layerGroup().addTo(map);
 
@@ -229,6 +241,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       map.remove();
       mapRef.current = null;
       boundaryLayerRef.current = null;
+      allyLayerRef.current = null;
       pingLayerRef.current = null;
       selfLayerRef.current = null;
       hasCenteredOnceRef.current = false;
@@ -380,9 +393,9 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
 
     L.circle([ownLocation.lat, ownLocation.lng], {
       radius: Math.max(5, Math.min(100, ownLocation.accuracy)),
-      color: '#38BDF8',
+      color: ownMarkerColor,
       weight: 1.5,
-      fillColor: '#38BDF8',
+      fillColor: ownMarkerColor,
       fillOpacity: 0.18,
       interactive: false,
     }).addTo(layer);
@@ -390,7 +403,7 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
     // Halo ring for clear outdoor visibility
     L.circleMarker([ownLocation.lat, ownLocation.lng], {
       radius: 12,
-      color: '#38BDF8',
+      color: ownMarkerColor,
       weight: 1.5,
       opacity: 0.55,
       fillOpacity: 0,
@@ -401,16 +414,82 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       radius: 7,
       color: '#0B0E11',
       weight: 2.5,
-      fillColor: '#38BDF8',
+      fillColor: ownMarkerColor,
       fillOpacity: 1,
     });
     const sourceLabel = ownLocation.source === 'manual' ? 'Pinned' : 'Live';
-    selfMarker.bindTooltip(
-      `${sourceLabel} You (±${Math.round(ownLocation.accuracy)}m)`,
-      { direction: 'top', offset: [0, -10], className: 'sector-tooltip' }
-    );
+    const roleLabel =
+      viewerRole === 'IMPOSTOR' ? 'Impostor' : viewerRole === 'NORMAL' ? 'Normal' : null;
+    const selfTooltip = roleLabel
+      ? `${sourceLabel} You · ${roleLabel} (±${Math.round(ownLocation.accuracy)}m)`
+      : `${sourceLabel} You (±${Math.round(ownLocation.accuracy)}m)`;
+    selfMarker.bindTooltip(selfTooltip, {
+      permanent: roleLabel !== null,
+      direction: 'top',
+      offset: [0, -10],
+      className:
+        viewerRole === 'IMPOSTOR'
+          ? 'sector-tooltip sector-tooltip-impostor'
+          : viewerRole === 'NORMAL'
+          ? 'sector-tooltip sector-tooltip-normal'
+          : 'sector-tooltip',
+    });
     selfMarker.addTo(layer);
-  }, [ownLocation]);
+  }, [ownLocation, ownMarkerColor, viewerRole]);
+
+  // Render live Normal teammates (green) continuously — strictly Normal viewers only.
+  useEffect(() => {
+    const layer = allyLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+    if (viewerRole !== 'NORMAL') return;
+
+    for (const mate of allyLocations) {
+      const acc = Math.max(5, Math.min(100, Number.isFinite(mate.accuracy) ? mate.accuracy : 15));
+      L.circle([mate.lat, mate.lng], {
+        radius: acc,
+        color: '#10B981',
+        weight: 1.5,
+        fillColor: '#10B981',
+        fillOpacity: 0.1,
+        interactive: false,
+      }).addTo(layer);
+
+      L.circleMarker([mate.lat, mate.lng], {
+        radius: 11,
+        color: '#10B981',
+        weight: 1.5,
+        opacity: 0.45,
+        fillOpacity: 0,
+        interactive: false,
+      }).addTo(layer);
+
+      const dot = L.circleMarker([mate.lat, mate.lng], {
+        radius: 6.5,
+        color: '#0B0E11',
+        weight: 2.5,
+        fillColor: '#10B981',
+        fillOpacity: 1,
+      });
+      const timeStr = formatClockTime(mate.timestamp);
+      const safeName = escapeHtml(mate.playerName);
+      dot.bindPopup(
+        `<div style="font-family:'DM Sans',sans-serif;color:#0B0E11;font-size:12px;line-height:1.4;">
+          <strong>${safeName}</strong><br/>
+          Normal Player · live teammate<br/>
+          Lat/Lng: ${mate.lat.toFixed(5)}, ${mate.lng.toFixed(5)}<br/>
+          Updated: ${escapeHtml(timeStr)}
+        </div>`
+      );
+      dot.bindTooltip(`${mate.playerName} · Normal · ±${Math.round(acc)}m`, {
+        permanent: true,
+        direction: 'top',
+        offset: [0, -8],
+        className: 'sector-tooltip sector-tooltip-normal',
+      });
+      dot.addTo(layer);
+    }
+  }, [allyLocations, viewerRole]);
 
   // Render strictly scheduled ping snapshots (2-min Impostor pings or 6-min Normal Player pings)
   useEffect(() => {
@@ -555,7 +634,8 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
           onClick={centerOnSelf}
           title="Center on my live location"
           aria-label="Center on my live location"
-          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#11161D]/92 text-[#38BDF8] backdrop-blur-md transition hover:bg-[#1E2732] active:scale-95"
+          className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-xl border border-white/15 bg-[#11161D]/92 backdrop-blur-md transition hover:bg-[#1E2732] active:scale-95"
+          style={{ color: ownMarkerColor }}
         >
           <LocateFixed className="h-4 w-4" />
         </button>
@@ -581,19 +661,34 @@ export const TacticalMap: React.FC<TacticalMapProps> = ({
       {showLegend && (
         <div className="pointer-events-none absolute bottom-3 left-3 z-[400] flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-[#0B0E11]/88 px-3 py-1.5 text-[11px] text-[#E6EDF3]/85 backdrop-blur-md">
           <span>
-            <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[#10B981]" />
+            <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full border border-[#10B981] align-middle" />
             Boundary
           </span>
           {ownLocation && (
             <span>
-              <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[#38BDF8]" />
-              {ownLocation.source === 'manual' ? 'Pinned' : 'Live'}
+              <span
+                className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle"
+                style={{ backgroundColor: ownMarkerColor }}
+              />
+              {viewerRole === 'IMPOSTOR'
+                ? 'You · Impostor'
+                : viewerRole === 'NORMAL'
+                ? 'You · Normal'
+                : ownLocation.source === 'manual'
+                ? 'Pinned'
+                : 'Live'}
+            </span>
+          )}
+          {viewerRole === 'NORMAL' && allyLocations.length > 0 && (
+            <span>
+              <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[#10B981] align-middle" />
+              {allyLocations.length} Normal teammate{allyLocations.length === 1 ? '' : 's'}
             </span>
           )}
           {pings.length > 0 && (
             <span>
               <span
-                className="mr-1.5 inline-block h-2 w-2 rounded-full"
+                className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle"
                 style={{
                   backgroundColor:
                     pings[0]?.roleHint === 'IMPOSTOR' ? '#EF4444' : '#F59E0B',
